@@ -1,5 +1,10 @@
 <?php
 declare(strict_types=1);
+// Si alguien abre este archivo directamente por URL: 404 (el servidor no aplica .htaccess a los .php)
+if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+    http_response_code(404);
+    exit;
+}
 
 $CFG = require __DIR__ . '/config.php';
 date_default_timezone_set($CFG['zona_horaria']);

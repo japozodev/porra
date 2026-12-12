@@ -1,4 +1,9 @@
 <?php
+// Si alguien abre este archivo directamente por URL: 404 (el servidor no aplica .htaccess a los .php)
+if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+    http_response_code(404);
+    exit;
+}
 // Integración con football-data.org (plan gratuito: 10 peticiones/min, 12 competiciones).
 // Todo lo que toca la API vive aquí: si un día se cambia de proveedor, solo cambia este archivo.
 require_once __DIR__ . '/lib.php';

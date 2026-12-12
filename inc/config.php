@@ -1,4 +1,9 @@
 <?php
+// Si alguien abre este archivo directamente por URL: 404 (el servidor no aplica .htaccess a los .php)
+if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+    http_response_code(404);
+    exit;
+}
 // Configuración de la porra.
 return [
     'zona_horaria' => 'Europe/Madrid',
