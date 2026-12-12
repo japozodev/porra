@@ -77,7 +77,10 @@ cabecera($j['titulo'], $u);
     <h1><?= e($j['titulo']) ?></h1>
     <div class="chips">
         <span class="chip <?= $clase ?>"><?= $texto ?></span>
-        <?php if (es_admin($u)): ?><a class="chip" href="editar.php?id=<?= $j['id'] ?>">✎ Editar</a><?php endif ?>
+        <?php if (es_admin($u)): ?>
+            <a class="chip" href="editar.php?id=<?= $j['id'] ?>">✎ Editar</a>
+            <a class="chip" href="editar.php?id=<?= $j['id'] ?>&amp;anadir">+ Partido</a>
+        <?php endif ?>
         <?php if (es_admin($u) && $sinResultado && api_token_existe()): ?>
             <form method="post" class="en-linea"><?= campo_csrf() ?>
                 <button class="chip boton-chip" name="accion" value="sincronizar">🔄 Traer resultados</button>

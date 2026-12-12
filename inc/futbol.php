@@ -233,12 +233,18 @@ function sincronizar(): array
     }
 
     // 3. Equipos de LaLiga (para "equipos seguidos" y "españoles en Europa"), una vez al día
-    if (ajuste('equipos_pd_fecha') !== date('Y-m-d')) {
+    if (ajuste('equipos_pd_fecha') !== date('Y-m-d') || !ajuste('equipos_pd_escudos')) {
         $r = api_get('competitions/PD/teams');
         $equipos = [];
         foreach ($r['teams'] ?? [] as $t) {
-            if (isset($t['id'])) $equipos[(int) $t['id']] = nombre_equipo($t);
+            if (!isset($t['id'])) continue;
+            $equipos[(int) $t['id']] = nombre_equipo($t);
+            $crest = $t['crest'] ?? null; // escudo de cada equipo, aunque aún no tenga partido enlazado
+            if (is_string($crest) && str_starts_with($crest, 'https://crests.football-data.org/')) {
+                q('INSERT OR REPLACE INTO escudos_url (equipo_id, url) VALUES (?, ?)', [(int) $t['id'], $crest]);
+            }
         }
+        guardar_ajuste('equipos_pd_escudos', true);
         if ($equipos) {
             asort($equipos);
             guardar_ajuste('equipos_pd', $equipos);
@@ -300,8 +306,12 @@ function descargar_escudos(int $max = 15): int
 {
     $dir = ruta_datos('escudos');
     if (!is_dir($dir)) mkdir($dir, 0770, true);
-    $ids = q('SELECT DISTINCT e.equipo_id, e.url FROM escudos_url e
-              WHERE e.equipo_id IN (SELECT local_id FROM partidos UNION SELECT visitante_id FROM partidos)')->fetchAll();
+    // Equipos de la porra: los enlazados con la API y los que se reconocen por el nombre
+    $usados = q('SELECT local_id FROM partidos WHERE local_id IS NOT NULL UNION SELECT visitante_id FROM partidos WHERE visitante_id IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN);
+    foreach (equipos_conocidos() as $nombre) $usados[] = id_equipo($nombre);
+    $usados = array_values(array_unique(array_filter(array_map('intval', $usados))));
+    if (!$usados) return 0;
+    $ids = q('SELECT equipo_id, url FROM escudos_url WHERE equipo_id IN (' . implode(',', $usados) . ')')->fetchAll();
     $n = 0;
     foreach ($ids as $e) {
         if ($n >= $max || archivo_escudo((int) $e['equipo_id'])) continue;

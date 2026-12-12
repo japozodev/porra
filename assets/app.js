@@ -5,11 +5,11 @@ if (filas) {
   let n = filas.children.length;
 
   document.getElementById('anadir').addEventListener('click', () => {
-    const anterior = filas.lastElementChild;
+    const fechas = filas.querySelectorAll('[type=datetime-local]');
     filas.insertAdjacentHTML('beforeend', plantilla.innerHTML.replaceAll('__i__', 'n' + n++));
     const nueva = filas.lastElementChild;
     // La nueva fila hereda la fecha de la anterior: suele ser el mismo finde
-    const fecha = anterior?.querySelector('[type=datetime-local]').value;
+    const fecha = fechas.length ? fechas[fechas.length - 1].value : '';
     if (fecha) nueva.querySelector('[type=datetime-local]').value = fecha;
     nueva.querySelector('input:not([type=hidden])').focus();
   });

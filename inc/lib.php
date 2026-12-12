@@ -459,12 +459,30 @@ function avatar(array $u, string $clase = ''): string
 // con las tres primeras letras y un color fijo por equipo.
 function escudo(string $equipo, mixed $id = null): string
 {
+    $id = $id ?: id_equipo($equipo); // partidos a mano o sin enlazar: se busca por nombre
     if ($id && archivo_escudo((int) $id)) {
         return '<img class="escudo real" src="escudo.php?t=' . (int) $id . '" alt="" loading="lazy">';
     }
     $sin_tildes = strtr($equipo, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'ñ' => 'n', 'Ñ' => 'N']);
     $letras = strtoupper(substr(preg_replace('/[^a-z]/i', '', $sin_tildes), 0, 3));
     return '<span class="escudo ' . tono($equipo) . '">' . e($letras) . '</span>';
+}
+
+// Id de football-data.org de un equipo por su nombre ("Real Madrid", "Atlético"…), usando los
+// equipos de LaLiga y los del calendario. null si no se conoce (Cultural, Europa League…).
+function id_equipo(string $nombre): ?int
+{
+    static $mapa = null;
+    $clave = fn(string $n) => preg_replace('/[^a-z0-9]/', '', strtr(mb_strtolower($n),
+        ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n', 'ç' => 'c', 'ø' => 'o', 'ö' => 'o']));
+    if ($mapa === null) {
+        $mapa = [];
+        $filas = q('SELECT local AS n, local_id AS id FROM calendario WHERE local_id IS NOT NULL
+                    UNION SELECT visitante, visitante_id FROM calendario WHERE visitante_id IS NOT NULL')->fetchAll();
+        foreach ($filas as $f) $mapa[$clave($f['n'])] = (int) $f['id'];
+        foreach (ajuste('equipos_pd', []) as $id => $n) $mapa[$clave($n)] = (int) $id; // LaLiga manda
+    }
+    return $mapa[$clave($nombre)] ?? null;
 }
 
 function archivo_escudo(int $id): ?string

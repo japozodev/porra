@@ -26,8 +26,12 @@ if (es_post()) { // el token CSRF ya lo ha comprobado requiere_login()
         $id = (int) db()->lastInsertId();
     }
 
-    $existentes = array_map('intval', q('SELECT id FROM partidos WHERE jornada_id = ?', [$id])->fetchAll(PDO::FETCH_COLUMN));
-    $conservar = [];
+    $actuales = q('SELECT * FROM partidos WHERE jornada_id = ?', [$id])->fetchAll();
+    $existentes = array_map('intval', array_column($actuales, 'id'));
+    // Los partidos ya empezados no se tocan ni se borran desde aquí (tienen pronósticos cerrados
+    // y quizá resultado): así se puede añadir un partido a una jornada en marcha sin riesgo.
+    $bloqueados = array_map(fn($p) => (int) $p['id'], array_filter($actuales, 'empezado'));
+    $conservar = $bloqueados;
     foreach (array_slice(post_array('p'), 0, MAX_PARTIDOS) as $fila) {
         if (!is_array($fila)) continue;
         $local = texto($fila['local'] ?? '', 40);
@@ -37,6 +41,7 @@ if (es_post()) { // el token CSRF ya lo ha comprobado requiere_login()
         if ($local === '' || $visitante === '' || !$fecha || $fecha->format('Y-m-d H:i') !== $inicio) continue;
 
         $pid = (int) ($fila['id'] ?? 0);
+        if (in_array($pid, $bloqueados, true)) continue;
         if (in_array($pid, $existentes, true)) {
             q('UPDATE partidos SET local = ?, visitante = ?, inicio = ? WHERE id = ?', [$local, $visitante, $inicio, $pid]);
             $conservar[] = $pid;
@@ -54,13 +59,21 @@ if (es_post()) { // el token CSRF ya lo ha comprobado requiere_login()
 }
 
 $partidos = $id ? q('SELECT * FROM partidos WHERE jornada_id = ? ORDER BY inicio, id', [$id])->fetchAll() : [];
-if (!$partidos) $partidos = [['id' => 0, 'local' => '', 'visitante' => '', 'inicio' => '']];
+$anadir = isset($_GET['anadir']) || isset($_GET['amano']);
+// Hueco para el partido nuevo, con la fecha del último partido (suele ser el mismo finde)
+if (!$partidos || $anadir) $partidos[] = ['id' => 0, 'local' => '', 'visitante' => '', 'inicio' => end($partidos)['inicio'] ?? '', 'nueva' => true];
 
 function fila_partido(string $i, array $p): void
-{ ?>
+{
+    if ($p['id'] && empezado($p)): ?>
+    <div class="fila bloqueada">
+        <b><?= e($p['local']) ?> - <?= e($p['visitante']) ?></b>
+        <small>🔒 <?= e(fecha_corta($p['inicio'])) ?> · ya ha empezado, no se puede cambiar</small>
+    </div>
+    <?php return; endif ?>
     <div class="fila" data-tiene-pron="<?= $p['id'] ? 1 : 0 ?>">
         <input type="hidden" name="p[<?= $i ?>][id]" value="<?= (int) $p['id'] ?>">
-        <input name="p[<?= $i ?>][local]" value="<?= e($p['local']) ?>" placeholder="Local" list="equipos" required maxlength="40">
+        <input name="p[<?= $i ?>][local]" value="<?= e($p['local']) ?>" placeholder="Local" list="equipos" required maxlength="40" <?= !empty($p['nueva']) && $GLOBALS['anadir'] ? 'autofocus' : '' ?>>
         <input name="p[<?= $i ?>][visitante]" value="<?= e($p['visitante']) ?>" placeholder="Visitante" list="equipos" required maxlength="40">
         <input type="datetime-local" name="p[<?= $i ?>][inicio]" value="<?= e(str_replace(' ', 'T', $p['inicio'])) ?>" required>
         <button type="button" class="quitar" title="Quitar partido">✕</button>
@@ -79,7 +92,7 @@ cabecera($id ? 'Editar jornada' : 'Nueva jornada', $u);
         <div class="banner aviso-mano">
             <span>✍️</span>
             <span><b>Añade a mano: <?= e(implode(', ', $aMano)) ?></b>
-            <small>La API gratuita no tiene sus partidos. Pulsa "+ Añadir partido".</small></span>
+            <small>La API gratuita no tiene sus partidos. Rellena el hueco que hay al final de la lista.</small></span>
         </div>
     <?php endif ?>
 
@@ -87,7 +100,7 @@ cabecera($id ? 'Editar jornada' : 'Nueva jornada', $u);
         <?= campo_csrf() ?>
         <label class="campo">
             <span>Título</span>
-            <input name="titulo" value="<?= e($j['titulo']) ?>" placeholder="Jornada 24 de Liga" required maxlength="80" autofocus>
+            <input name="titulo" value="<?= e($j['titulo']) ?>" placeholder="Jornada 24 de Liga" required maxlength="80" <?= $anadir ? '' : 'autofocus' ?>>
         </label>
 
         <label class="check">
