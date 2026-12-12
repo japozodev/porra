@@ -54,6 +54,51 @@ function api_token(): ?string
     return $t !== '' ? $t : null;
 }
 
+// GET por HTTPS → [código, cabeceras en minúsculas, cuerpo|false, error]. Usa cURL si existe;
+// si no (muchos hostings compartidos lo desactivan), los streams nativos de PHP.
+// Nunca sigue redirecciones y solo admite https://.
+function http_get(string $url, array $cabeceras = [], int $timeout = 20, int $max = 5_000_000): array
+{
+    if (!str_starts_with($url, 'https://')) return [0, [], false, 'Solo se admite HTTPS'];
+    $resp = [];
+    $guardar = function (string $linea) use (&$resp) {
+        if (str_contains($linea, ':')) {
+            [$k, $v] = explode(':', $linea, 2);
+            $resp[strtolower(trim($k))] = trim($v);
+        }
+    };
+
+    if (function_exists('curl_exec') && function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_HTTPHEADER => $cabeceras,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_MAXFILESIZE => $max,
+            CURLOPT_HEADERFUNCTION => function ($ch, $linea) use ($guardar) { $guardar($linea); return strlen($linea); },
+        ]);
+        $cuerpo = curl_exec($ch);
+        return [(int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE), $resp, $cuerpo, $cuerpo === false ? curl_error($ch) : ''];
+    }
+
+    if (!filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN)) {
+        return [0, [], false, 'El servidor no permite conexiones salientes (ni cURL ni allow_url_fopen)'];
+    }
+    $ctx = stream_context_create([
+        'http' => ['method' => 'GET', 'header' => $cabeceras, 'timeout' => $timeout,
+                   'ignore_errors' => true, 'follow_location' => 0, 'max_redirects' => 1],
+        'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
+    ]);
+    $cuerpo = @file_get_contents($url, false, $ctx, 0, $max + 1);
+    $lineas = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : ($http_response_header ?? []);
+    $codigo = preg_match('#^HTTP/\S+\s+(\d{3})#', $lineas[0] ?? '', $m) ? (int) $m[1] : 0;
+    foreach (array_slice($lineas, 1) as $l) $guardar($l);
+    return [$codigo, $resp, $cuerpo, $cuerpo === false ? (error_get_last()['message'] ?? 'Error de red') : ''];
+}
+
 // Respeta el limitador de football-data.org leyendo sus cabeceras:
 //   x-requests-available-minute → peticiones que quedan este minuto
 //   X-RequestCounter-Reset      → segundos hasta que se reinicia el contador
@@ -68,25 +113,8 @@ function api_get(string $ruta, array $params = [], bool $reintento = false): arr
         sleep(min(65, $reinicio - time() + 1));
     }
 
-    $cabeceras = [];
     $url = API_BASE . $ruta . ($params ? '?' . http_build_query($params) : '');
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 20,
-        CURLOPT_HTTPHEADER => ['X-Auth-Token: ' . $token],
-        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-        CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_HEADERFUNCTION => function ($ch, $linea) use (&$cabeceras) {
-            if (str_contains($linea, ':')) {
-                [$k, $v] = explode(':', $linea, 2);
-                $cabeceras[strtolower(trim($k))] = trim($v);
-            }
-            return strlen($linea);
-        },
-    ]);
-    $cuerpo = curl_exec($ch);
-    $codigo = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    [$codigo, $cabeceras, $cuerpo, $fallo] = http_get($url, ['X-Auth-Token: ' . $token], 20);
 
     if (isset($cabeceras['x-requests-available-minute'])) $quedan = (int) $cabeceras['x-requests-available-minute'];
     if (isset($cabeceras['x-requestcounter-reset'])) $reinicio = time() + (int) $cabeceras['x-requestcounter-reset'];
@@ -97,7 +125,7 @@ function api_get(string $ruta, array $params = [], bool $reintento = false): arr
         return api_get($ruta, $params, true); // espera (en consola) y reintenta una vez
     }
     if ($cuerpo === false || $codigo !== 200) {
-        $detalle = is_string($cuerpo) ? (json_decode($cuerpo, true)['message'] ?? '') : curl_error($ch);
+        $detalle = is_string($cuerpo) ? (json_decode($cuerpo, true)['message'] ?? '') : $fallo;
         throw new RuntimeException("football-data.org ($codigo) en $ruta: $detalle");
     }
     $json = json_decode($cuerpo, true);
@@ -277,11 +305,8 @@ function descargar_escudos(int $max = 15): int
     $n = 0;
     foreach ($ids as $e) {
         if ($n >= $max || archivo_escudo((int) $e['equipo_id'])) continue;
-        $ch = curl_init($e['url']);
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_MAXFILESIZE => 300_000, CURLOPT_FOLLOWLOCATION => false]);
-        $datos = curl_exec($ch);
-        if (!is_string($datos) || curl_getinfo($ch, CURLINFO_RESPONSE_CODE) !== 200 || strlen($datos) > 300_000) continue;
+        [$codigo, , $datos] = http_get($e['url'], [], 10, 300_000);
+        if (!is_string($datos) || $codigo !== 200 || strlen($datos) > 300_000) continue;
 
         if (str_starts_with($datos, "\x89PNG\r\n\x1a\n")) {
             $ext = 'png';
