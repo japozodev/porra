@@ -374,6 +374,8 @@ input[type=datetime-local] { color-scheme: dark; }
 .resultado { padding: 12px 14px 16px; border-top: 1px dashed var(--borde); text-align: center; }
 .resultado summary { cursor: pointer; color: var(--suave); font-weight: 600; font-size: .95rem; padding: 4px; }
 .resultado[open] summary { color: var(--oro); margin-bottom: 10px; }
+.chip.manual { color: var(--oro); background: rgba(255, 201, 60, .13); margin-left: 6px; vertical-align: middle; }
+.esperando { margin: 0; padding: 12px 14px 14px; border-top: 1px dashed var(--borde); text-align: center; color: var(--suave); font-size: .9rem; }
 
 .barra-guardar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
@@ -462,6 +464,10 @@ body:has(.barra-guardar) .pie { padding-bottom: calc(110px + env(safe-area-inset
 .banner > span:first-child { font-size: 1.6rem; }
 .banner b { display: block; font: 800 1.15rem var(--cond); text-transform: uppercase; color: var(--oro); }
 .banner small { color: var(--suave); }
+.pendientes { display: grid; gap: 6px; }
+.pendiente { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; border-radius: 12px; background: var(--card-2); }
+.pendiente small { display: block; color: var(--suave); font-size: .8rem; }
+.aviso-mano { margin-bottom: 14px; }
 .acciones { display: grid; gap: 10px; margin-top: 16px; }
 .accion { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; background: var(--card); border: 1px solid var(--borde); border-radius: var(--radio); padding: 14px 16px; }
 .accion span { grid-row: 1 / 3; font-size: 1.8rem; }

@@ -2,7 +2,7 @@
 // Jornada especial: elegir competición y fechas, marcar los partidos más golosos y crear la jornada.
 require __DIR__ . '/inc/futbol.php';
 
-$u = requiere_login(); // en POST también comprueba el token CSRF
+$u = requiere_admin(); // en POST también comprueba el token CSRF
 
 $comp = $_GET['comp'] ?? 'CL';
 if (!is_string($comp) || !isset(COMPETICIONES[$comp])) $comp = 'CL';

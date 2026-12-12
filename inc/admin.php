@@ -4,6 +4,8 @@
 //   php inc/admin.php clave Pascu       → contraseña nueva para uno
 //   php inc/admin.php desbloquear       → borra los intentos fallidos de login
 //   php inc/admin.php token TU_KEY      → guarda la API key de football-data.org (fuera de la web)
+//   php inc/admin.php rol Carlos admin  → cambia el rol (admin | usuario)
+//   php inc/admin.php roles             → lista quién es admin
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
@@ -44,11 +46,20 @@ switch ($orden) {
         chmod($f, 0600);
         echo "API key guardada en $f\n";
         break;
+    case 'rol':
+        $rol = $argv[3] ?? '';
+        if (!in_array($rol, ['admin', 'usuario'], true)) exit("Rol: admin o usuario\n");
+        $st = q('UPDATE usuarios SET admin = ? WHERE nombre = ?', [$rol === 'admin' ? 1 : 0, $argv[2] ?? '']);
+        echo $st->rowCount() ? "{$argv[2]} ahora es $rol\n" : "No existe ese usuario\n";
+        break;
+    case 'roles':
+        foreach (q('SELECT nombre, admin FROM usuarios ORDER BY orden') as $r) printf("  %-10s %s\n", $r['nombre'], $r['admin'] ? 'admin' : 'usuario');
+        break;
     case 'desbloquear':
         q('DELETE FROM intentos');
         echo "Intentos borrados\n";
         break;
     default:
-        echo "Uso: php inc/admin.php claves | clave NOMBRE | desbloquear | token KEY\n";
+        echo "Uso: php inc/admin.php claves | clave NOMBRE | desbloquear | token KEY | rol NOMBRE admin|usuario | roles\n";
         echo 'Datos en: ' . cfg('datos') . "\n";
 }

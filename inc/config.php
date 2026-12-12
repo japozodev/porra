@@ -16,6 +16,10 @@ return [
     'correo_remitente' => 'porra@japozo.dev',
     'aviso_minutos' => 10, // avisar si falta el pronóstico y el partido empieza en <= N minutos
 
+    // Administradores: crean jornadas, ponen resultados y usan el panel. Solo se aplica
+    // al migrar la BD; después se cambia con: php inc/admin.php rol NOMBRE admin|usuario
+    'admins' => ['Pozo', 'Carlos'],
+
     // nombre => puntos iniciales (clasificación arrastrada del Keep).
     // Solo se usa al crear la BD. Las contraseñas se generan con: php inc/admin.php claves
     'usuarios' => [

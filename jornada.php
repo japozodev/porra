@@ -30,8 +30,8 @@ if (es_post()) { // el token CSRF ya lo ha comprobado requiere_login()
         }
     }
 
-    // Resultado real: cualquiera puede ponerlo una vez empezado el partido
-    foreach (post_array('res') as $pid => $g) {
+    // Resultado real: solo los admins, y solo una vez empezado el partido
+    foreach (es_admin($u) ? post_array('res') : [] as $pid => $g) {
         $p = $partidos[(int) $pid] ?? null;
         if (!$p || !empezado($p) || !is_array($g)) continue;
         $l = goles($g['l'] ?? null);
@@ -48,6 +48,7 @@ if (es_post()) { // el token CSRF ya lo ha comprobado requiere_login()
 
 $usuarios = usuarios();
 [$clase, $texto] = estado_jornada($j);
+$editable = (bool) array_filter($j['partidos'], fn($p) => !empezado($p) || es_admin($u));
 
 function casillas(string $campo, int $pid, ?array $valores, array $p): string
 {
@@ -67,7 +68,7 @@ cabecera($j['titulo'], $u);
     <h1><?= e($j['titulo']) ?></h1>
     <div class="chips">
         <span class="chip <?= $clase ?>"><?= $texto ?></span>
-        <a class="chip" href="editar.php?id=<?= $j['id'] ?>">✎ Editar</a>
+        <?php if (es_admin($u)): ?><a class="chip" href="editar.php?id=<?= $j['id'] ?>">✎ Editar</a><?php endif ?>
     </div>
 </div>
 
@@ -118,11 +119,16 @@ cabecera($j['titulo'], $u);
                     <?php endforeach ?>
                 </ul>
 
-                <?php if ($cerrado): ?>
+                <?php if ($cerrado && es_admin($u)): ?>
                     <details class="resultado" <?= $hay ? '' : 'open' ?>>
-                        <summary><?= $hay ? 'Corregir resultado' : '📝 Poner resultado final' ?></summary>
+                        <summary>
+                            <?= $hay ? 'Corregir resultado' : '📝 Poner resultado final' ?>
+                            <?php if (!$p['api_id']): ?><span class="chip manual">✍️ a mano</span><?php endif ?>
+                        </summary>
                         <?= casillas('res', $p['id'], $p, $p) ?>
                     </details>
+                <?php elseif ($cerrado && !$hay): ?>
+                    <p class="esperando"><?= $p['api_id'] ? '⏳ El resultado llegará solo' : '⏳ ' . e(nombres_admins()) . ' pondrá el resultado' ?></p>
                 <?php endif ?>
             </article>
         <?php endforeach ?>
@@ -131,9 +137,9 @@ cabecera($j['titulo'], $u);
     <?php if (!$j['partidos']): ?>
         <div class="card vacio">
             <p>Esta jornada aún no tiene partidos.</p>
-            <a class="btn" href="editar.php?id=<?= $j['id'] ?>">Añadir partidos</a>
+            <?php if (es_admin($u)): ?><a class="btn" href="editar.php?id=<?= $j['id'] ?>">Añadir partidos</a><?php endif ?>
         </div>
-    <?php else: ?>
+    <?php elseif ($editable): ?>
         <div class="barra-guardar"><button class="btn">Guardar</button></div>
     <?php endif ?>
 </form>

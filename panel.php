@@ -2,7 +2,7 @@
 // Panel: propuestas de jornada, jornadas especiales, equipos seguidos y estado de la API.
 require __DIR__ . '/inc/futbol.php';
 
-$u = requiere_login(); // en POST también comprueba el token CSRF
+$u = requiere_admin(); // en POST también comprueba el token CSRF
 $aviso = null;
 
 if (es_post()) {
@@ -14,7 +14,10 @@ if (es_post()) {
         if ($grupo) {
             $ids = array_column($grupo['partidos'], 'api_id');
             if ($accion === 'crear') {
-                redirigir('jornada.php?id=' . crear_jornada_desde_calendario($grupo['titulo'], $ids));
+                $jid = crear_jornada_desde_calendario($grupo['titulo'], $ids);
+                // En Liga se abre el editor para añadir los partidos que no da la API (Cultural…)
+                $faltan = str_starts_with($clave, 'PD-') && equipos_a_mano();
+                redirigir($faltan ? "editar.php?id=$jid&amano" : "jornada.php?id=$jid");
             }
             foreach ($ids as $aid) q('INSERT OR IGNORE INTO descartados (api_id) VALUES (?)', [$aid]);
         }
@@ -26,6 +29,12 @@ if (es_post()) {
         $ids = array_values(array_filter(array_map('intval', post_array('equipos')), fn($id) => isset($validos[$id])));
         guardar_ajuste('seguidos', $ids);
         $aviso = 'Equipos guardados ✓';
+    }
+
+    if ($accion === 'a-mano') {
+        $equipos = array_values(array_filter(array_map(fn($e) => texto($e, 40), explode(',', post_texto('equipos', 300)))));
+        guardar_ajuste('equipos_a_mano', array_slice($equipos, 0, 10));
+        $aviso = 'Guardado ✓';
     }
 
     if ($accion === 'sincronizar') {
@@ -45,6 +54,8 @@ if (es_post()) {
 }
 
 $propuestas = api_token() ? propuestas() : [];
+$pendientes = resultados_pendientes();
+$aMano = equipos_a_mano();
 $laliga = equipos_laliga();
 $seguidos = array_flip(equipos_seguidos());
 $ultima = ajuste('ultima_sync');
@@ -61,6 +72,20 @@ cabecera('Panel', $u);
         <a class="accion" href="especial.php"><span>🏆</span><b>Jornada especial</b><small>Mundial, Champions, Premier… elige los partidos más golosos</small></a>
         <a class="accion" href="editar.php"><span>✍️</span><b>Jornada a mano</b><small>Escribe tú los partidos (Europa League, Copa…)</small></a>
     </div>
+
+    <?php if ($pendientes): ?>
+        <h2 class="rotulo">📝 Resultados pendientes</h2>
+        <div class="card pendientes">
+            <?php foreach ($pendientes as $p): ?>
+                <a href="jornada.php?id=<?= $p['jornada_id'] ?>" class="pendiente">
+                    <span><b><?= e($p['local']) ?> - <?= e($p['visitante']) ?></b>
+                        <small><?= e($p['titulo']) ?> · <?= e(fecha_corta($p['inicio'])) ?></small></span>
+                    <span class="chip <?= $p['api_id'] ? '' : 'manual' ?>"><?= $p['api_id'] ? '⏳ API' : '✍️ a mano' ?></span>
+                </a>
+            <?php endforeach ?>
+            <p class="pista">Los de la API llegan solos (con retraso en el plan gratuito); los "a mano" hay que ponerlos.</p>
+        </div>
+    <?php endif ?>
 
     <h2 class="rotulo">📢 Jornadas propuestas</h2>
     <?php if (!api_token()): ?>
@@ -107,6 +132,15 @@ cabecera('Panel', $u);
             <button class="btn btn-ghost ancho">Guardar equipos</button>
         </form>
     <?php endif ?>
+
+    <h2 class="rotulo">✍️ Equipos fuera de la API</h2>
+    <form method="post" class="card form">
+        <?= campo_csrf() ?>
+        <input type="hidden" name="accion" value="a-mano">
+        <p class="pista">Al crear una jornada de Liga se os recordará añadir sus partidos a mano (separados por comas). El resultado también va a mano.</p>
+        <input name="equipos" value="<?= e(implode(', ', $aMano)) ?>" maxlength="300" placeholder="Cultural Leonesa">
+        <button class="btn btn-ghost">Guardar</button>
+    </form>
 
     <h2 class="rotulo">🔄 Resultados automáticos</h2>
     <div class="card estado-api">

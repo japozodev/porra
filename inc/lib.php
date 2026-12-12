@@ -138,11 +138,18 @@ function migrar(PDO $pdo): void
               CREATE TABLE escudos_url (equipo_id INTEGER PRIMARY KEY, url TEXT NOT NULL);
               CREATE TABLE descartados (api_id INTEGER PRIMARY KEY);
               CREATE TABLE ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)',
+        // Roles: los admins gestionan jornadas y resultados; el resto solo pronostica
+        7 => function (PDO $pdo) {
+            $pdo->exec('ALTER TABLE usuarios ADD COLUMN admin INTEGER NOT NULL DEFAULT 0');
+            $pdo->exec('CREATE TABLE avisos_resultado (partido_id INTEGER PRIMARY KEY)');
+            $st = $pdo->prepare('UPDATE usuarios SET admin = 1 WHERE nombre = ?');
+            foreach (cfg('admins') as $nombre) $st->execute([$nombre]);
+        },
     ];
     $version = (int) $pdo->query('PRAGMA user_version')->fetchColumn();
     foreach ($migraciones as $v => $sql) {
         if ($v <= $version) continue;
-        $pdo->exec($sql);
+        $sql instanceof Closure ? $sql($pdo) : $pdo->exec($sql);
         $pdo->exec("PRAGMA user_version = $v");
     }
 }
@@ -266,6 +273,40 @@ function requiere_login(): array
     $u = usuario() ?? redirigir('login.php');
     if (!headers_sent()) iniciar_sesion($u);
     if (es_post()) comprobar_csrf();
+    return $u;
+}
+
+function es_admin(?array $u): bool
+{
+    return $u !== null && !empty($u['admin']);
+}
+
+// Equipos cuyos partidos no da la API gratuita: se meten y se puntúan a mano
+function equipos_a_mano(): array
+{
+    return ajuste('equipos_a_mano', ['Cultural Leonesa']);
+}
+
+// "Pozo o Carlos": para los textos que dicen quién pone los resultados
+function nombres_admins(): string
+{
+    $n = q('SELECT nombre FROM usuarios WHERE admin = 1 ORDER BY orden')->fetchAll(PDO::FETCH_COLUMN);
+    return count($n) > 1 ? implode(', ', array_slice($n, 0, -1)) . ' o ' . end($n) : ($n[0] ?? 'un administrador');
+}
+
+// Partidos que acabaron (≈2 h desde el inicio) y siguen sin resultado
+function resultados_pendientes(): array
+{
+    return q('SELECT p.*, j.titulo FROM partidos p JOIN jornadas j ON j.id = p.jornada_id
+              WHERE p.goles_local IS NULL AND p.inicio <= ? AND p.inicio >= ?
+              ORDER BY p.inicio', [date('Y-m-d H:i', strtotime('-135 minutes')), date('Y-m-d H:i', strtotime('-30 days'))])->fetchAll();
+}
+
+// Páginas de gestión: solo Pozo y Carlos (o quien tenga el rol). Bloqueado en el servidor.
+function requiere_admin(): array
+{
+    $u = requiere_login();
+    if (!es_admin($u)) prohibido('Solo los administradores pueden entrar aquí');
     return $u;
 }
 
@@ -575,7 +616,9 @@ function cabecera(string $titulo, ?array $u = null): void
         <a class="logo" href="./"><span class="balon">⚽</span><span>PORRA</span></a>
         <?php if ($u): ?>
             <nav>
-                <a class="nuevo" href="panel.php" title="Panel: nueva jornada" aria-label="Panel: nueva jornada">+</a>
+                <?php if (es_admin($u)): ?>
+                    <a class="nuevo" href="panel.php" title="Panel de administración" aria-label="Panel de administración">+</a>
+                <?php endif ?>
                 <a class="yo" href="perfil.php" title="Mi perfil"><?= avatar($u) ?></a>
             </nav>
         <?php endif ?>

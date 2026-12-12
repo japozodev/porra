@@ -1,7 +1,7 @@
 <?php
 require __DIR__ . '/inc/lib.php';
 
-$u = requiere_login();
+$u = requiere_admin();
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT) ?: 0;
 $j = $id ? q('SELECT * FROM jornadas WHERE id = ?', [$id])->fetch() : ['id' => 0, 'titulo' => '', 'cuenta' => 1];
 if (!$j) redirigir('./');
@@ -74,6 +74,14 @@ cabecera($id ? 'Editar jornada' : 'Nueva jornada', $u);
         <a class="volver" href="<?= $id ? "jornada.php?id=$id" : './' ?>">← Volver</a>
         <h1><?= $id ? 'Editar jornada' : 'Nueva jornada' ?></h1>
     </div>
+
+    <?php if (isset($_GET['amano']) && ($aMano = equipos_a_mano())): ?>
+        <div class="banner aviso-mano">
+            <span>✍️</span>
+            <span><b>Añade a mano: <?= e(implode(', ', $aMano)) ?></b>
+            <small>La API gratuita no tiene sus partidos. Pulsa "+ Añadir partido".</small></span>
+        </div>
+    <?php endif ?>
 
     <form method="post" class="card form" id="form-jornada">
         <?= campo_csrf() ?>

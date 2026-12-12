@@ -6,7 +6,7 @@ $todas = isset($_GET['todas']);
 $jornadas = jornadas($todas ? null : 12);
 $usuarios = usuarios();
 $medallas = [1 => 'oro', 2 => 'plata', 3 => 'bronce'];
-$propuestas = api_token() ? propuestas() : [];
+$propuestas = es_admin($u) && api_token() ? propuestas() : [];
 
 cabecera('Inicio', $u);
 ?>
@@ -39,7 +39,7 @@ cabecera('Inicio', $u);
 <?php if (!$jornadas): ?>
     <div class="card vacio">
         <p>Aún no hay jornadas.</p>
-        <a class="btn" href="editar.php">Crear la primera</a>
+        <?php if (es_admin($u)): ?><a class="btn" href="editar.php">Crear la primera</a><?php endif ?>
     </div>
 <?php endif ?>
 
