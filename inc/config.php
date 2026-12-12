@@ -1,0 +1,28 @@
+<?php
+// Configuración de la porra.
+return [
+    'zona_horaria' => 'Europe/Madrid',
+
+    // Carpeta de datos (BD, clave secreta, fotos). Si existe el directorio
+    // "private" de Plesk (junto a httpdocs) se usa ese: queda FUERA de la web.
+    // Si no, se usa ./data, que va protegida por .htaccess.
+    'datos' => getenv('PORRA_DATOS') ?: (function () {
+        $privado = dirname(__DIR__, 3) . '/private';
+        return @is_dir($privado) && @is_writable($privado) ? $privado . '/porra' : dirname(__DIR__) . '/data';
+    })(),
+
+    // URL pública (para los enlaces de los correos) y remitente de los avisos
+    'url' => 'https://japozo.dev/Porra/',
+    'correo_remitente' => 'porra@japozo.dev',
+    'aviso_minutos' => 10, // avisar si falta el pronóstico y el partido empieza en <= N minutos
+
+    // nombre => puntos iniciales (clasificación arrastrada del Keep).
+    // Solo se usa al crear la BD. Las contraseñas se generan con: php inc/admin.php claves
+    'usuarios' => [
+        'Pozo'    => 6,
+        'Pascu'   => 14,
+        'Edu'     => 11,
+        'Joserra' => 10,
+        'Carlos'  => 7,
+    ],
+];

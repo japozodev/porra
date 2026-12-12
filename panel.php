@@ -1,0 +1,125 @@
+<?php
+// Panel: propuestas de jornada, jornadas especiales, equipos seguidos y estado de la API.
+require __DIR__ . '/inc/futbol.php';
+
+$u = requiere_login(); // en POST también comprueba el token CSRF
+$aviso = null;
+
+if (es_post()) {
+    $accion = post_texto('accion', 20);
+
+    if ($accion === 'crear' || $accion === 'descartar') {
+        $clave = post_texto('clave', 20);
+        $grupo = current(array_filter(propuestas(), fn($g) => $g['clave'] === $clave));
+        if ($grupo) {
+            $ids = array_column($grupo['partidos'], 'api_id');
+            if ($accion === 'crear') {
+                redirigir('jornada.php?id=' . crear_jornada_desde_calendario($grupo['titulo'], $ids));
+            }
+            foreach ($ids as $aid) q('INSERT OR IGNORE INTO descartados (api_id) VALUES (?)', [$aid]);
+        }
+        redirigir('panel.php');
+    }
+
+    if ($accion === 'seguidos') {
+        $validos = equipos_laliga();
+        $ids = array_values(array_filter(array_map('intval', post_array('equipos')), fn($id) => isset($validos[$id])));
+        guardar_ajuste('seguidos', $ids);
+        $aviso = 'Equipos guardados ✓';
+    }
+
+    if ($accion === 'sincronizar') {
+        // Como mucho una vez por minuto, para no gastar el cupo de la API
+        if (time() - (int) ajuste('ultima_sync', 0) < 60) {
+            $aviso = 'Se acaba de sincronizar, espera un minuto';
+        } else {
+            try {
+                sincronizar();
+                $aviso = 'Sincronizado ✓';
+            } catch (Throwable $e) {
+                guardar_ajuste('ultimo_error', date('d/m H:i') . ' · ' . $e->getMessage());
+                $aviso = 'Error al sincronizar';
+            }
+        }
+    }
+}
+
+$propuestas = api_token() ? propuestas() : [];
+$laliga = equipos_laliga();
+$seguidos = array_flip(equipos_seguidos());
+$ultima = ajuste('ultima_sync');
+$error = ajuste('ultimo_error');
+
+cabecera('Panel', $u);
+?>
+<div class="estrecho panel">
+    <a class="volver" href="./">← Inicio</a>
+    <h1>Panel</h1>
+    <?php if ($aviso): ?><p class="toast"><?= e($aviso) ?></p><?php endif ?>
+
+    <div class="acciones">
+        <a class="accion" href="especial.php"><span>🏆</span><b>Jornada especial</b><small>Mundial, Champions, Premier… elige los partidos más golosos</small></a>
+        <a class="accion" href="editar.php"><span>✍️</span><b>Jornada a mano</b><small>Escribe tú los partidos (Europa League, Copa…)</small></a>
+    </div>
+
+    <h2 class="rotulo">📢 Jornadas propuestas</h2>
+    <?php if (!api_token()): ?>
+        <div class="card vacio"><p>Falta la API key de football-data.org.<br>Pozo: <code>php inc/admin.php token TU_KEY</code></p></div>
+    <?php elseif (!$propuestas): ?>
+        <div class="card vacio"><p>Nada nuevo por ahora. Cuando salga la próxima jornada de vuestros equipos aparecerá aquí.</p></div>
+    <?php endif ?>
+    <?php foreach ($propuestas as $g): ?>
+        <div class="card propuesta">
+            <h3><?= e($g['titulo']) ?></h3>
+            <?php if ($g['existe']): ?><p class="pista">Ya existe: se añadirán estos partidos</p><?php endif ?>
+            <?php foreach ($g['partidos'] as $c): ?>
+                <div class="mini-partido">
+                    <span class="lado"><?= escudo($c['local'], $c['local_id']) ?><span><?= e($c['local']) ?></span></span>
+                    <b class="cuando"><?= date('j/n', strtotime($c['inicio'])) ?><br><?= date('H:i', strtotime($c['inicio'])) ?></b>
+                    <span class="lado der"><span><?= e($c['visitante']) ?></span><?= escudo($c['visitante'], $c['visitante_id']) ?></span>
+                </div>
+            <?php endforeach ?>
+            <form method="post" class="botones">
+                <?= campo_csrf() ?>
+                <input type="hidden" name="clave" value="<?= e($g['clave']) ?>">
+                <button class="btn" name="accion" value="crear"><?= $g['existe'] ? 'Añadir' : 'Crear' ?></button>
+                <button class="btn btn-ghost" name="accion" value="descartar">Descartar</button>
+            </form>
+        </div>
+    <?php endforeach ?>
+
+    <h2 class="rotulo">⭐ Equipos de Liga que seguimos</h2>
+    <?php if (!$laliga): ?>
+        <div class="card vacio"><p>Aparecerán tras la primera sincronización.</p></div>
+    <?php else: ?>
+        <form method="post" class="card">
+            <?= campo_csrf() ?>
+            <input type="hidden" name="accion" value="seguidos">
+            <div class="equipos-check">
+                <?php foreach ($laliga as $id => $nombre): ?>
+                    <label class="<?= isset($seguidos[$id]) ? 'activo' : '' ?>">
+                        <input type="checkbox" name="equipos[]" value="<?= (int) $id ?>" <?= isset($seguidos[$id]) ? 'checked' : '' ?>>
+                        <?= escudo($nombre, $id) ?> <span><?= e($nombre) ?></span>
+                    </label>
+                <?php endforeach ?>
+            </div>
+            <p class="pista">En Champions se proponen siempre todos los partidos de equipos españoles.</p>
+            <button class="btn btn-ghost ancho">Guardar equipos</button>
+        </form>
+    <?php endif ?>
+
+    <h2 class="rotulo">🔄 Resultados automáticos</h2>
+    <div class="card estado-api">
+        <p>Última sincronización: <b><?= $ultima ? date('d/m H:i', (int) $ultima) : 'nunca' ?></b></p>
+        <?php if ($error): ?><p class="error"><?= e($error) ?></p><?php endif ?>
+        <p class="pista">Los resultados (con prórroga, sin penaltis) y los cambios de horario se actualizan solos cada 10 minutos
+            desde football-data.org. Europa League y Copa no vienen en el plan gratuito: esas se ponen a mano.</p>
+        <?php if (api_token()): ?>
+            <form method="post">
+                <?= campo_csrf() ?>
+                <button class="btn btn-ghost ancho" name="accion" value="sincronizar">Sincronizar ahora</button>
+            </form>
+        <?php endif ?>
+    </div>
+</div>
+<?php pie();

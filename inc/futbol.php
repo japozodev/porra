@@ -1,0 +1,377 @@
+<?php
+// Integración con football-data.org (plan gratuito: 10 peticiones/min, 12 competiciones).
+// Todo lo que toca la API vive aquí: si un día se cambia de proveedor, solo cambia este archivo.
+require_once __DIR__ . '/lib.php';
+
+const API_BASE = 'https://api.football-data.org/v4/';
+
+// Competiciones del plan gratuito (código → nombre)
+const COMPETICIONES = [
+    'PD' => 'LaLiga', 'CL' => 'Champions League', 'WC' => 'Mundial', 'EC' => 'Eurocopa',
+    'PL' => 'Premier League', 'SA' => 'Serie A', 'BL1' => 'Bundesliga', 'FL1' => 'Ligue 1',
+    'PPL' => 'Primeira Liga', 'DED' => 'Eredivisie', 'ELC' => 'Championship', 'BSA' => 'Brasileirão',
+];
+
+// Reglas de la porra: en Liga, estos equipos; en Champions, todos los españoles
+const SEGUIDOS_POR_DEFECTO = ['Real Madrid', 'Barcelona', 'Atlético', 'Athletic', 'Sevilla'];
+const DIAS_PROPUESTA = 10; // proponer jornadas que empiezan en los próximos N días
+
+// Nombres de la API (en inglés / oficiales) → como los escribís vosotros
+const ALIAS = [
+    'Atleti' => 'Atlético', 'Atlético Madrid' => 'Atlético', 'Barça' => 'Barcelona', 'FC Barcelona' => 'Barcelona',
+    'Athletic Club' => 'Athletic', 'Real Betis' => 'Betis', 'Rayo Vallecano' => 'Rayo', 'Celta Vigo' => 'Celta',
+    'RC Celta' => 'Celta', 'Deportivo La Coruña' => 'Deportivo', 'RC Deportivo' => 'Deportivo', 'Racing Santander' => 'Racing',
+    'Real Racing Club' => 'Racing', 'RCD Espanyol' => 'Espanyol', 'CA Osasuna' => 'Osasuna', 'Elche CF' => 'Elche',
+    'Málaga CF' => 'Málaga', 'Levante UD' => 'Levante', 'Deportivo Alavés' => 'Alavés', 'Getafe CF' => 'Getafe',
+    'RCD Mallorca' => 'Mallorca', 'Valencia CF' => 'Valencia', 'Villarreal CF' => 'Villarreal', 'Sevilla FC' => 'Sevilla',
+    'Girona FC' => 'Girona', 'Real Oviedo' => 'Oviedo', 'Real Madrid CF' => 'Real Madrid', 'Santander' => 'Racing',
+    'Bodø/Glimt' => 'Bodo/Glimt', 'Fenerbahçe' => 'Fenerbahce', 'Shaktar' => 'Shakhtar',
+    // Selecciones (Mundial / Eurocopa)
+    'Spain' => 'España', 'Germany' => 'Alemania', 'France' => 'Francia', 'England' => 'Inglaterra', 'Italy' => 'Italia',
+    'Portugal' => 'Portugal', 'Netherlands' => 'Países Bajos', 'Belgium' => 'Bélgica', 'Croatia' => 'Croacia',
+    'Switzerland' => 'Suiza', 'Denmark' => 'Dinamarca', 'Austria' => 'Austria', 'Poland' => 'Polonia', 'Scotland' => 'Escocia',
+    'Wales' => 'Gales', 'Turkey' => 'Turquía', 'Türkiye' => 'Turquía', 'Ukraine' => 'Ucrania', 'Serbia' => 'Serbia',
+    'Czechia' => 'Chequia', 'Czech Republic' => 'Chequia', 'Hungary' => 'Hungría', 'Sweden' => 'Suecia', 'Norway' => 'Noruega',
+    'Brazil' => 'Brasil', 'Argentina' => 'Argentina', 'Uruguay' => 'Uruguay', 'Colombia' => 'Colombia', 'Mexico' => 'México',
+    'USA' => 'Estados Unidos', 'United States' => 'Estados Unidos', 'Canada' => 'Canadá', 'Japan' => 'Japón',
+    'Korea Republic' => 'Corea del Sur', 'South Korea' => 'Corea del Sur', 'Morocco' => 'Marruecos', 'Senegal' => 'Senegal',
+    'Saudi Arabia' => 'Arabia Saudí', 'Australia' => 'Australia', 'Ecuador' => 'Ecuador', 'Peru' => 'Perú', 'Chile' => 'Chile',
+    'Paraguay' => 'Paraguay', 'Egypt' => 'Egipto', 'Nigeria' => 'Nigeria', 'Ghana' => 'Ghana', 'Cameroon' => 'Camerún',
+    'Iran' => 'Irán', 'Qatar' => 'Catar', 'Tunisia' => 'Túnez', 'Algeria' => 'Argelia', 'Ivory Coast' => 'Costa de Marfil',
+];
+
+/* ---------- Cliente HTTP ---------- */
+
+function api_token(): ?string
+{
+    $f = ruta_datos('football-data.token');
+    $t = is_file($f) ? trim((string) file_get_contents($f)) : '';
+    return $t !== '' ? $t : null;
+}
+
+// Respeta el limitador de football-data.org leyendo sus cabeceras:
+//   x-requests-available-minute → peticiones que quedan este minuto
+//   X-RequestCounter-Reset      → segundos hasta que se reinicia el contador
+// Si se agotan, por consola espera; en la web avisa en vez de bloquear la página.
+function api_get(string $ruta, array $params = [], bool $reintento = false): array
+{
+    static $quedan = null, $reinicio = 0;
+    $token = api_token() ?? throw new RuntimeException('Falta la API key: php inc/admin.php token TU_KEY');
+
+    if ($quedan === 0 && time() < $reinicio) {
+        if (PHP_SAPI !== 'cli') throw new RuntimeException('Límite de la API alcanzado, prueba en un minuto');
+        sleep(min(65, $reinicio - time() + 1));
+    }
+
+    $cabeceras = [];
+    $url = API_BASE . $ruta . ($params ? '?' . http_build_query($params) : '');
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => ['X-Auth-Token: ' . $token],
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_HEADERFUNCTION => function ($ch, $linea) use (&$cabeceras) {
+            if (str_contains($linea, ':')) {
+                [$k, $v] = explode(':', $linea, 2);
+                $cabeceras[strtolower(trim($k))] = trim($v);
+            }
+            return strlen($linea);
+        },
+    ]);
+    $cuerpo = curl_exec($ch);
+    $codigo = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+
+    if (isset($cabeceras['x-requests-available-minute'])) $quedan = (int) $cabeceras['x-requests-available-minute'];
+    if (isset($cabeceras['x-requestcounter-reset'])) $reinicio = time() + (int) $cabeceras['x-requestcounter-reset'];
+
+    if ($codigo === 429 && !$reintento) {
+        $quedan = 0;
+        $reinicio = max($reinicio, time() + 10);
+        return api_get($ruta, $params, true); // espera (en consola) y reintenta una vez
+    }
+    if ($cuerpo === false || $codigo !== 200) {
+        $detalle = is_string($cuerpo) ? (json_decode($cuerpo, true)['message'] ?? '') : curl_error($ch);
+        throw new RuntimeException("football-data.org ($codigo) en $ruta: $detalle");
+    }
+    $json = json_decode($cuerpo, true);
+    if (!is_array($json)) throw new RuntimeException("Respuesta no válida de football-data.org en $ruta");
+    return $json;
+}
+
+/* ---------- Traducción de partidos de la API ---------- */
+
+function nombre_equipo(?array $t): string
+{
+    $n = $t['shortName'] ?? $t['name'] ?? 'Por decidir';
+    return texto(ALIAS[$n] ?? ALIAS[$t['name'] ?? ''] ?? $n, 40);
+}
+
+// Clave para comparar nombres escritos a mano con los de la API
+function clave_equipo(string $n): string
+{
+    $n = mb_strtolower(ALIAS[$n] ?? $n);
+    $n = strtr($n, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n', 'ç' => 'c', 'ø' => 'o', 'ö' => 'o', 'å' => 'a', 'ä' => 'a']);
+    return preg_replace('/[^a-z0-9]/', '', $n);
+}
+
+function utc_a_local(string $utc): string
+{
+    return (new DateTime($utc))->setTimezone(new DateTimeZone(cfg('zona_horaria')))->format('Y-m-d H:i');
+}
+
+// Resultado que cuenta: el final con prórroga, sin penaltis.
+function goles_finales(array $s): array
+{
+    $ft = $s['fullTime'] ?? [];
+    if (isset($s['regularTime']['home'], $s['regularTime']['away'])) {
+        return [
+            (int) $s['regularTime']['home'] + (int) ($s['extraTime']['home'] ?? 0),
+            (int) $s['regularTime']['away'] + (int) ($s['extraTime']['away'] ?? 0),
+        ];
+    }
+    if (($s['duration'] ?? '') === 'PENALTY_SHOOTOUT' && isset($s['penalties']['home'], $ft['home'])) {
+        return [(int) $ft['home'] - (int) $s['penalties']['home'], (int) $ft['away'] - (int) $s['penalties']['away']];
+    }
+    return [isset($ft['home']) ? (int) $ft['home'] : null, isset($ft['away']) ? (int) $ft['away'] : null];
+}
+
+function guardar_calendario(array $partidos, string $competicionPorDefecto = ''): int
+{
+    $n = 0;
+    foreach ($partidos as $m) {
+        if (!is_array($m) || !isset($m['id'], $m['utcDate'], $m['status'])) continue;
+        $terminado = in_array($m['status'], ['FINISHED', 'AWARDED'], true);
+        [$gl, $gv] = $terminado ? goles_finales($m['score'] ?? []) : [null, null];
+        q('INSERT INTO calendario (api_id, competicion, jornada_api, fase, inicio, estado, local, visitante,
+                                   local_id, visitante_id, goles_local, goles_visitante, actualizado)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (api_id) DO UPDATE SET
+               competicion = excluded.competicion, jornada_api = excluded.jornada_api, fase = excluded.fase,
+               inicio = excluded.inicio, estado = excluded.estado, local = excluded.local, visitante = excluded.visitante,
+               local_id = excluded.local_id, visitante_id = excluded.visitante_id,
+               goles_local = excluded.goles_local, goles_visitante = excluded.goles_visitante, actualizado = excluded.actualizado', [
+            (int) $m['id'],
+            texto($m['competition']['code'] ?? $competicionPorDefecto, 10),
+            isset($m['matchday']) ? (int) $m['matchday'] : null,
+            texto($m['stage'] ?? '', 30),
+            utc_a_local($m['utcDate']),
+            texto($m['status'], 20),
+            nombre_equipo($m['homeTeam'] ?? null),
+            nombre_equipo($m['awayTeam'] ?? null),
+            isset($m['homeTeam']['id']) ? (int) $m['homeTeam']['id'] : null,
+            isset($m['awayTeam']['id']) ? (int) $m['awayTeam']['id'] : null,
+            $gl, $gv, time(),
+        ]);
+        foreach (['homeTeam', 'awayTeam'] as $lado) {
+            $crest = $m[$lado]['crest'] ?? null;
+            if (isset($m[$lado]['id']) && is_string($crest) && str_starts_with($crest, 'https://crests.football-data.org/')) {
+                q('INSERT OR REPLACE INTO escudos_url (equipo_id, url) VALUES (?, ?)', [(int) $m[$lado]['id'], $crest]);
+            }
+        }
+        $n++;
+    }
+    return $n;
+}
+
+/* ---------- Sincronización (cron cada 10 min) ---------- */
+
+function sincronizar(): array
+{
+    $log = [];
+
+    // 1. Liga y Champions: de hace 3 días a dentro de 3 semanas (2 peticiones; el límite es 10/min)
+    foreach (['PD', 'CL'] as $comp) {
+        $r = api_get("competitions/$comp/matches", ['dateFrom' => date('Y-m-d', strtotime('-3 days')), 'dateTo' => date('Y-m-d', strtotime('+21 days'))]);
+        $log[] = COMPETICIONES[$comp] . ': ' . guardar_calendario($r['matches'] ?? [], $comp) . ' partidos';
+    }
+
+    // 2. Otras competiciones con partidos pendientes en alguna jornada (jornadas especiales)
+    $otras = q("SELECT competicion, MIN(inicio) AS desde, MAX(inicio) AS hasta FROM partidos
+                WHERE api_id IS NOT NULL AND competicion NOT IN ('PD', 'CL') AND goles_local IS NULL AND inicio >= ?
+                GROUP BY competicion LIMIT 6", [date('Y-m-d', strtotime('-5 days'))])->fetchAll();
+    foreach ($otras as $c) {
+        if (!isset(COMPETICIONES[$c['competicion']])) continue;
+        $r = api_get("competitions/{$c['competicion']}/matches", [
+            'dateFrom' => substr($c['desde'], 0, 10), 'dateTo' => date('Y-m-d', strtotime($c['hasta'] . ' +1 day')),
+        ]);
+        $log[] = "{$c['competicion']}: " . guardar_calendario($r['matches'] ?? [], $c['competicion']) . ' partidos';
+    }
+
+    // 3. Equipos de LaLiga (para "equipos seguidos" y "españoles en Europa"), una vez al día
+    if (ajuste('equipos_pd_fecha') !== date('Y-m-d')) {
+        $r = api_get('competitions/PD/teams');
+        $equipos = [];
+        foreach ($r['teams'] ?? [] as $t) {
+            if (isset($t['id'])) $equipos[(int) $t['id']] = nombre_equipo($t);
+        }
+        if ($equipos) {
+            asort($equipos);
+            guardar_ajuste('equipos_pd', $equipos);
+            guardar_ajuste('equipos_pd_fecha', date('Y-m-d'));
+            $log[] = 'Equipos de LaLiga: ' . count($equipos);
+        }
+    }
+
+    $log[] = 'Enlazados: ' . enlazar_partidos();
+    $log[] = 'Actualizados: ' . actualizar_partidos();
+    $log[] = 'Escudos nuevos: ' . descargar_escudos();
+    guardar_ajuste('ultima_sync', time());
+    guardar_ajuste('ultimo_error', null);
+    return $log;
+}
+
+// Partidos metidos a mano (o importados) → se enlazan con la API si coinciden equipos y fecha (±6 días)
+function enlazar_partidos(): int
+{
+    $n = 0;
+    $sueltos = q('SELECT * FROM partidos WHERE api_id IS NULL AND inicio >= ?', [date('Y-m-d', strtotime('-5 days'))])->fetchAll();
+    foreach ($sueltos as $p) {
+        $candidatos = q('SELECT * FROM calendario WHERE inicio BETWEEN ? AND ?
+                         AND api_id NOT IN (SELECT api_id FROM partidos WHERE api_id IS NOT NULL)', [
+            date('Y-m-d H:i', strtotime($p['inicio'] . ' -6 days')), date('Y-m-d H:i', strtotime($p['inicio'] . ' +6 days')),
+        ])->fetchAll();
+        $buenos = array_values(array_filter($candidatos, fn($c) =>
+            clave_equipo($c['local']) === clave_equipo($p['local']) && clave_equipo($c['visitante']) === clave_equipo($p['visitante'])));
+        if (count($buenos) === 1) {
+            $c = $buenos[0];
+            q('UPDATE partidos SET api_id = ?, competicion = ?, local_id = ?, visitante_id = ? WHERE id = ?',
+                [$c['api_id'], $c['competicion'], $c['local_id'], $c['visitante_id'], $p['id']]);
+            $n++;
+        }
+    }
+    return $n;
+}
+
+// Resultados (solo si nadie lo ha puesto ya) y cambios de horario de partidos aún no empezados
+function actualizar_partidos(): int
+{
+    $n = 0;
+    $enlazados = q('SELECT p.id, p.inicio, p.goles_local, c.inicio AS c_inicio, c.estado, c.goles_local AS c_gl, c.goles_visitante AS c_gv
+                    FROM partidos p JOIN calendario c ON c.api_id = p.api_id')->fetchAll();
+    foreach ($enlazados as $p) {
+        if ($p['goles_local'] === null && $p['c_gl'] !== null && in_array($p['estado'], ['FINISHED', 'AWARDED'], true)) {
+            q('UPDATE partidos SET goles_local = ?, goles_visitante = ? WHERE id = ?', [$p['c_gl'], $p['c_gv'], $p['id']]);
+            $n++;
+        } elseif ($p['inicio'] > ahora() && $p['c_inicio'] !== $p['inicio'] && in_array($p['estado'], ['SCHEDULED', 'TIMED'], true)) {
+            q('UPDATE partidos SET inicio = ? WHERE id = ?', [$p['c_inicio'], $p['id']]);
+            $n++;
+        }
+    }
+    return $n;
+}
+
+// Descarga los escudos de los equipos que salen en la porra. Solo PNG o SVG sin scripts.
+function descargar_escudos(int $max = 15): int
+{
+    $dir = ruta_datos('escudos');
+    if (!is_dir($dir)) mkdir($dir, 0770, true);
+    $ids = q('SELECT DISTINCT e.equipo_id, e.url FROM escudos_url e
+              WHERE e.equipo_id IN (SELECT local_id FROM partidos UNION SELECT visitante_id FROM partidos)')->fetchAll();
+    $n = 0;
+    foreach ($ids as $e) {
+        if ($n >= $max || archivo_escudo((int) $e['equipo_id'])) continue;
+        $ch = curl_init($e['url']);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_MAXFILESIZE => 300_000, CURLOPT_FOLLOWLOCATION => false]);
+        $datos = curl_exec($ch);
+        if (!is_string($datos) || curl_getinfo($ch, CURLINFO_RESPONSE_CODE) !== 200 || strlen($datos) > 300_000) continue;
+
+        if (str_starts_with($datos, "\x89PNG\r\n\x1a\n")) {
+            $ext = 'png';
+        } elseif (preg_match('/<svg[\s>]/i', $datos) && !preg_match('/<script|\son\w+\s*=|javascript:|<foreignObject/i', $datos)) {
+            $ext = 'svg';
+        } else {
+            continue;
+        }
+        file_put_contents("$dir/{$e['equipo_id']}.$ext", $datos, LOCK_EX);
+        $n++;
+    }
+    return $n;
+}
+
+/* ---------- Propuestas de jornada ---------- */
+
+function equipos_laliga(): array
+{
+    return ajuste('equipos_pd', []);
+}
+
+function equipos_seguidos(): array
+{
+    $ids = ajuste('seguidos');
+    if (is_array($ids)) return array_map('intval', $ids);
+    // Por defecto: los cinco de siempre, buscados por nombre
+    return array_map('intval', array_keys(array_intersect(equipos_laliga(), SEGUIDOS_POR_DEFECTO)));
+}
+
+function titulo_europa(array $fechas): string
+{
+    $meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    $d1 = strtotime(min($fechas));
+    $d2 = strtotime(max($fechas));
+    $mes = $meses[(int) date('n', $d2) - 1];
+    return date('Y-m-d', $d1) === date('Y-m-d', $d2)
+        ? 'Europa ' . date('j', $d1) . " $mes"
+        : 'Europa ' . date('j', $d1) . ' al ' . date('j', $d2) . " $mes";
+}
+
+// Agrupa los próximos partidos que encajan con las reglas y aún no están en ninguna jornada
+function propuestas(): array
+{
+    $seguidos = array_flip(equipos_seguidos());
+    $espanoles = equipos_laliga();
+    $filas = q("SELECT * FROM calendario
+                WHERE inicio > ? AND inicio <= ? AND estado IN ('SCHEDULED', 'TIMED')
+                  AND api_id NOT IN (SELECT api_id FROM partidos WHERE api_id IS NOT NULL)
+                  AND api_id NOT IN (SELECT api_id FROM descartados)
+                ORDER BY inicio", [ahora(), date('Y-m-d H:i', strtotime('+' . DIAS_PROPUESTA . ' days'))])->fetchAll();
+
+    $grupos = [];
+    foreach ($filas as $c) {
+        if ($c['competicion'] === 'PD' && (isset($seguidos[$c['local_id']]) || isset($seguidos[$c['visitante_id']]))) {
+            $clave = 'PD-' . $c['jornada_api'];
+            $grupos[$clave]['titulo'] = 'Jornada ' . $c['jornada_api'] . ' de Liga';
+        } elseif ($c['competicion'] === 'CL' && (isset($espanoles[$c['local_id']]) || isset($espanoles[$c['visitante_id']]))) {
+            $clave = 'CL-' . date('o-W', strtotime($c['inicio']));
+        } else {
+            continue;
+        }
+        $grupos[$clave]['clave'] = $clave;
+        $grupos[$clave]['partidos'][] = $c;
+    }
+    foreach ($grupos as &$g) {
+        if (!isset($g['titulo'])) {
+            // Si ya hay una jornada "Europa…" esa misma semana, se añade a ella
+            $lunes = date('Y-m-d', strtotime('monday this week', strtotime($g['partidos'][0]['inicio'])));
+            $g['titulo'] = q("SELECT j.titulo FROM jornadas j JOIN partidos p ON p.jornada_id = j.id
+                              WHERE j.titulo LIKE 'Europa%' AND p.inicio >= ? AND p.inicio < ? LIMIT 1",
+                    [$lunes, date('Y-m-d', strtotime("$lunes +7 days"))])->fetchColumn()
+                ?: titulo_europa(array_column($g['partidos'], 'inicio'));
+        }
+        $g['existe'] = (bool) q('SELECT 1 FROM jornadas WHERE titulo = ?', [$g['titulo']])->fetchColumn();
+    }
+    return array_values($grupos);
+}
+
+// Crea la jornada (o añade a la que ya tenga ese título) con partidos del calendario
+function crear_jornada_desde_calendario(string $titulo, array $apiIds): int
+{
+    $apiIds = array_values(array_unique(array_map('intval', $apiIds)));
+    db()->beginTransaction();
+    $jid = (int) q('SELECT id FROM jornadas WHERE titulo = ?', [$titulo])->fetchColumn();
+    if (!$jid) {
+        q('INSERT INTO jornadas (titulo, creada) VALUES (?, ?)', [$titulo, ahora()]);
+        $jid = (int) db()->lastInsertId();
+    }
+    foreach ($apiIds as $aid) {
+        $c = q('SELECT * FROM calendario WHERE api_id = ? AND api_id NOT IN (SELECT api_id FROM partidos WHERE api_id IS NOT NULL)', [$aid])->fetch();
+        if (!$c) continue;
+        q('INSERT INTO partidos (jornada_id, local, visitante, inicio, api_id, competicion, local_id, visitante_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [$jid, $c['local'], $c['visitante'], $c['inicio'], $c['api_id'], $c['competicion'], $c['local_id'], $c['visitante_id']]);
+    }
+    db()->commit();
+    return $jid;
+}

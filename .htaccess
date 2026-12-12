@@ -1,0 +1,24 @@
+# --- Porra: blindaje a nivel de Apache (segunda capa; PHP ya pone sus cabeceras) ---
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+
+# Archivos ocultos (.git, .gitignore...), bases de datos, claves, logs, docs y temporales: fuera
+<FilesMatch "(^\.|\.(sqlite|sqlite3|db|key|log|md|json|tmp|bak|sql|ini|sh|zip)$)">
+    Require all denied
+</FilesMatch>
+
+# Solo se pueden ejecutar los PHP de entrada; cualquier otro .php (subido o no) da 403
+<FilesMatch "\.(php|phtml|phar|php\d)$">
+    Require all denied
+</FilesMatch>
+<FilesMatch "^(index|login|salir|perfil|jornada|editar|avatar|escudo|panel|especial)\.php$">
+    Require all granted
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "same-origin"
+    Header always set X-Robots-Tag "noindex, nofollow"
+    Header always unset X-Powered-By
+</IfModule>

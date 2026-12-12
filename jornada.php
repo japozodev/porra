@@ -1,0 +1,140 @@
+<?php
+require __DIR__ . '/inc/lib.php';
+
+$u = requiere_login();
+$id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT) ?: 0;
+$j = jornada($id);
+if (!$j) {
+    http_response_code(404);
+    redirigir('./');
+}
+
+if (es_post()) { // el token CSRF ya lo ha comprobado requiere_login()
+    $partidos = array_column($j['partidos'], null, 'id');
+    $vacio = fn($x) => !is_string($x) || trim($x) === '';
+    db()->beginTransaction();
+
+    // Mis pronósticos: solo en partidos de ESTA jornada que no han empezado
+    foreach (post_array('pron') as $pid => $g) {
+        $p = $partidos[(int) $pid] ?? null;
+        if (!$p || empezado($p) || !is_array($g)) continue;
+        $l = goles($g['l'] ?? null);
+        $v = goles($g['v'] ?? null);
+        if ($l !== null && $v !== null) {
+            q('INSERT INTO pronosticos (usuario_id, partido_id, goles_local, goles_visitante) VALUES (?, ?, ?, ?)
+               ON CONFLICT (usuario_id, partido_id) DO UPDATE
+               SET goles_local = excluded.goles_local, goles_visitante = excluded.goles_visitante',
+                [$u['id'], $p['id'], $l, $v]);
+        } elseif ($vacio($g['l'] ?? null) && $vacio($g['v'] ?? null)) {
+            q('DELETE FROM pronosticos WHERE usuario_id = ? AND partido_id = ?', [$u['id'], $p['id']]);
+        }
+    }
+
+    // Resultado real: cualquiera puede ponerlo una vez empezado el partido
+    foreach (post_array('res') as $pid => $g) {
+        $p = $partidos[(int) $pid] ?? null;
+        if (!$p || !empezado($p) || !is_array($g)) continue;
+        $l = goles($g['l'] ?? null);
+        $v = goles($g['v'] ?? null);
+        $borrar = $vacio($g['l'] ?? null) && $vacio($g['v'] ?? null);
+        if (($l !== null && $v !== null) || $borrar) {
+            q('UPDATE partidos SET goles_local = ?, goles_visitante = ? WHERE id = ?', [$l, $v, $p['id']]);
+        }
+    }
+
+    db()->commit();
+    redirigir("jornada.php?id=$id&ok");
+}
+
+$usuarios = usuarios();
+[$clase, $texto] = estado_jornada($j);
+
+function casillas(string $campo, int $pid, ?array $valores, array $p): string
+{
+    $l = e($valores['goles_local'] ?? '');
+    $v = e($valores['goles_visitante'] ?? '');
+    return "<span class=\"goles\">
+        <input name=\"{$campo}[$pid][l]\" value=\"$l\" inputmode=\"numeric\" pattern=\"[0-9]*\" maxlength=\"2\" placeholder=\"-\" aria-label=\"Goles " . e($p['local']) . "\">
+        <i>:</i>
+        <input name=\"{$campo}[$pid][v]\" value=\"$v\" inputmode=\"numeric\" pattern=\"[0-9]*\" maxlength=\"2\" placeholder=\"-\" aria-label=\"Goles " . e($p['visitante']) . "\">
+    </span>";
+}
+
+cabecera($j['titulo'], $u);
+?>
+<div class="cabeza">
+    <a class="volver" href="./">← Inicio</a>
+    <h1><?= e($j['titulo']) ?></h1>
+    <div class="chips">
+        <span class="chip <?= $clase ?>"><?= $texto ?></span>
+        <a class="chip" href="editar.php?id=<?= $j['id'] ?>">✎ Editar</a>
+    </div>
+</div>
+
+<?php if (isset($_GET['ok'])): ?><p class="toast">⚽ ¡Guardado!</p><?php endif ?>
+
+<form method="post">
+    <?= campo_csrf() ?>
+    <div class="partidos">
+        <?php foreach ($j['partidos'] as $p):
+            $cerrado = empezado($p);
+            $hay = tiene_resultado($p);
+            $mio = $p['pronosticos'][$u['id']] ?? null; ?>
+            <article class="partido">
+                <div class="marcador-estadio">
+                    <div class="equipo"><?= escudo($p['local'], $p['local_id']) ?><span><?= e($p['local']) ?></span></div>
+                    <div class="centro-marcador">
+                        <?php if ($hay): ?>
+                            <div class="digitos"><?= $p['goles_local'] ?><i>-</i><?= $p['goles_visitante'] ?></div>
+                            <span class="estado final">Final</span>
+                        <?php else: ?>
+                            <div class="digitos hora"><?= date('H:i', strtotime($p['inicio'])) ?></div>
+                            <span class="estado <?= $cerrado ? 'vivo' : '' ?>"><?= $cerrado ? '● En juego' : fecha_corta($p['inicio']) ?></span>
+                        <?php endif ?>
+                    </div>
+                    <div class="equipo"><?= escudo($p['visitante'], $p['visitante_id']) ?><span><?= e($p['visitante']) ?></span></div>
+                </div>
+
+                <div class="mi-pron <?= acierto($p, $mio) ? 'acierto' : '' ?>">
+                    <?= avatar($u) ?>
+                    <span class="nombre">Tu pronóstico</span>
+                    <?php if (!$cerrado): ?>
+                        <?= casillas('pron', $p['id'], $mio, $p) ?>
+                    <?php else: ?>
+                        <span class="res"><?= $mio ? $mio['goles_local'] . ' : ' . $mio['goles_visitante'] : '<em>no pusiste 😬</em>' ?></span>
+                        <span class="candado" title="Cerrado">🔒</span>
+                    <?php endif ?>
+                </div>
+
+                <ul class="pron">
+                    <?php foreach ($usuarios as $us):
+                        if ($us['id'] === $u['id']) continue;
+                        $pr = $p['pronosticos'][$us['id']] ?? null; ?>
+                        <li class="<?= acierto($p, $pr) ? 'acierto' : '' ?>">
+                            <?= avatar($us, 'sm') ?>
+                            <span class="nombre"><?= e($us['nombre']) ?></span>
+                            <span class="res"><?= $pr ? $pr['goles_local'] . ' : ' . $pr['goles_visitante'] : '<em>pendiente</em>' ?></span>
+                        </li>
+                    <?php endforeach ?>
+                </ul>
+
+                <?php if ($cerrado): ?>
+                    <details class="resultado" <?= $hay ? '' : 'open' ?>>
+                        <summary><?= $hay ? 'Corregir resultado' : '📝 Poner resultado final' ?></summary>
+                        <?= casillas('res', $p['id'], $p, $p) ?>
+                    </details>
+                <?php endif ?>
+            </article>
+        <?php endforeach ?>
+    </div>
+
+    <?php if (!$j['partidos']): ?>
+        <div class="card vacio">
+            <p>Esta jornada aún no tiene partidos.</p>
+            <a class="btn" href="editar.php?id=<?= $j['id'] ?>">Añadir partidos</a>
+        </div>
+    <?php else: ?>
+        <div class="barra-guardar"><button class="btn">Guardar</button></div>
+    <?php endif ?>
+</form>
+<?php pie();

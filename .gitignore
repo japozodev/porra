@@ -1,0 +1,14 @@
+# Lista blanca: solo entra el código. Todo lo demás (BD, claves, fotos, zips,
+# capturas...) queda fuera por defecto, aunque aparezca en la carpeta.
+/*
+!/.gitignore
+!/.htaccess
+!/README.md
+!/*.php
+!/assets/
+!/inc/
+
+# data/ solo existe en local; en el repo va únicamente su .htaccess de bloqueo
+!/data/
+/data/*
+!/data/.htaccess

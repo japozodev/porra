@@ -1,0 +1,10 @@
+# En assets solo hay estáticos: nada más se sirve y nada se ejecuta
+<FilesMatch ".">
+    Require all denied
+</FilesMatch>
+<FilesMatch "\.(css|js|woff2)$">
+    Require all granted
+</FilesMatch>
+<IfModule mod_headers.c>
+    Header set Cache-Control "public, max-age=31536000, immutable"
+</IfModule>
