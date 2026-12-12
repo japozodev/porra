@@ -38,18 +38,7 @@ if (es_post()) {
     }
 
     if ($accion === 'sincronizar') {
-        // Como mucho una vez por minuto, para no gastar el cupo de la API
-        if (time() - (int) ajuste('ultima_sync', 0) < 60) {
-            $aviso = 'Se acaba de sincronizar, espera un minuto';
-        } else {
-            try {
-                sincronizar();
-                $aviso = 'Sincronizado ✓';
-            } catch (Throwable $e) {
-                guardar_ajuste('ultimo_error', date('d/m H:i') . ' · ' . $e->getMessage());
-                $aviso = 'Error al sincronizar';
-            }
-        }
+        $aviso = texto_sync(...sincronizar_ahora());
     }
 }
 
@@ -76,6 +65,9 @@ cabecera('Panel', $u);
     <?php if ($pendientes): ?>
         <h2 class="rotulo">📝 Resultados pendientes</h2>
         <div class="card pendientes">
+            <form method="post"><?= campo_csrf() ?>
+                <button class="btn ancho" name="accion" value="sincronizar">🔄 Traer resultados de la API</button>
+            </form>
             <?php foreach ($pendientes as $p): ?>
                 <a href="jornada.php?id=<?= $p['jornada_id'] ?>" class="pendiente">
                     <span><b><?= e($p['local']) ?> - <?= e($p['visitante']) ?></b>

@@ -286,6 +286,12 @@ function es_admin(?array $u): bool
     return $u !== null && !empty($u['admin']);
 }
 
+// ¿Hay API key? (sin cargar todo futbol.php)
+function api_token_existe(): bool
+{
+    return is_file(ruta_datos('football-data.token'));
+}
+
 // Equipos cuyos partidos no da la API gratuita: se meten y se puntúan a mano
 function equipos_a_mano(): array
 {

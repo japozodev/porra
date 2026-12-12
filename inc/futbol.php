@@ -405,3 +405,30 @@ function crear_jornada_desde_calendario(string $titulo, array $apiIds): int
     db()->commit();
     return $jid;
 }
+
+// Botón "Sincronizar" de los admins (panel y jornadas). Como mucho una vez por minuto
+// para no gastar el cupo de la API. Devuelve [ok|espera|error, resultados nuevos].
+function sincronizar_ahora(): array
+{
+    if (time() - (int) ajuste('ultima_sync', 0) < 60) return ['espera', 0];
+    $contar = fn() => (int) q('SELECT COUNT(*) FROM partidos WHERE goles_local IS NOT NULL')->fetchColumn();
+    $antes = $contar();
+    try {
+        sincronizar();
+        return ['ok', $contar() - $antes];
+    } catch (Throwable $e) {
+        guardar_ajuste('ultimo_error', date('d/m H:i') . ' · ' . $e->getMessage());
+        return ['error', 0];
+    }
+}
+
+// Texto para el aviso tras sincronizar (se recalcula aquí: nada del mensaje viene de la URL)
+function texto_sync(string $estado, int $nuevos): string
+{
+    return match ($estado) {
+        'espera' => '⏳ Se acaba de sincronizar, espera un minuto',
+        'error'  => '⚠️ Error al sincronizar (detalle en el panel)',
+        default  => '🔄 Sincronizado · ' . ($nuevos === 1 ? '1 resultado nuevo' : "$nuevos resultados nuevos"),
+    };
+}
+

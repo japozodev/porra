@@ -508,3 +508,8 @@ input[type=date] { color-scheme: dark; }
   .partidos { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); align-items: start; }
   .jornada:hover { border-color: rgba(255, 255, 255, .2); }
 }
+
+/* Botón con aspecto de chip (Traer resultados) */
+.en-linea { display: inline; margin: 0; }
+.boton-chip { border: 0; font: inherit; cursor: pointer; color: var(--oro); background: rgba(255, 201, 60, .13); }
+.pendientes form { margin-bottom: 4px; }

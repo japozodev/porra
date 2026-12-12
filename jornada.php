@@ -9,6 +9,14 @@ if (!$j) {
     redirigir('./');
 }
 
+// Admins: traer ya los resultados de la API sin esperar a la tarea programada
+if (es_post() && post_texto('accion', 20) === 'sincronizar') {
+    if (!es_admin($u)) prohibido('Solo los administradores');
+    require __DIR__ . '/inc/futbol.php';
+    [$estado, $nuevos] = sincronizar_ahora();
+    redirigir("jornada.php?id=$id&sync=$estado&n=$nuevos");
+}
+
 if (es_post()) { // el token CSRF ya lo ha comprobado requiere_login()
     $partidos = array_column($j['partidos'], null, 'id');
     $vacio = fn($x) => !is_string($x) || trim($x) === '';
@@ -48,6 +56,7 @@ if (es_post()) { // el token CSRF ya lo ha comprobado requiere_login()
 
 $usuarios = usuarios();
 [$clase, $texto] = estado_jornada($j);
+$sinResultado = array_filter($j['partidos'], fn($p) => empezado($p) && !tiene_resultado($p));
 $editable = (bool) array_filter($j['partidos'], fn($p) => !empezado($p) || es_admin($u));
 
 function casillas(string $campo, int $pid, ?array $valores, array $p): string
@@ -69,10 +78,22 @@ cabecera($j['titulo'], $u);
     <div class="chips">
         <span class="chip <?= $clase ?>"><?= $texto ?></span>
         <?php if (es_admin($u)): ?><a class="chip" href="editar.php?id=<?= $j['id'] ?>">✎ Editar</a><?php endif ?>
+        <?php if (es_admin($u) && $sinResultado && api_token_existe()): ?>
+            <form method="post" class="en-linea"><?= campo_csrf() ?>
+                <button class="chip boton-chip" name="accion" value="sincronizar">🔄 Traer resultados</button>
+            </form>
+        <?php endif ?>
     </div>
 </div>
 
 <?php if (isset($_GET['ok'])): ?><p class="toast">⚽ ¡Guardado!</p><?php endif ?>
+<?php if (es_admin($u) && in_array($_GET['sync'] ?? '', ['ok', 'espera', 'error'], true)):
+    require_once __DIR__ . '/inc/futbol.php';
+    $manuales = array_filter($sinResultado, fn($p) => !$p['api_id']); ?>
+    <p class="toast"><?= e(texto_sync($_GET['sync'], max(0, (int) ($_GET['n'] ?? 0)))) ?>
+        <?php if ($manuales): ?><br>✍️ Faltan a mano: <?= e(implode(', ', array_map(fn($p) => "{$p['local']} - {$p['visitante']}", $manuales))) ?><?php endif ?>
+    </p>
+<?php endif ?>
 
 <form method="post">
     <?= campo_csrf() ?>
