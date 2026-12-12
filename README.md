@@ -57,8 +57,9 @@ el partido. Las jornadas con "Cuenta para la clasificación" desmarcado (histór
 1. Sube a `httpdocs/Porra/` todo **excepto** `data/porra.sqlite`, `data/secret.key` y cualquier zip.
 2. Sube la BD local a `/private/porra/porra.sqlite` (crea la carpeta en el Administrador de archivos).
    Si no existe `private/`, súbela a `httpdocs/Porra/data/`.
-3. Plesk → PHP: versión 8.1+ con `pdo_sqlite` y (recomendado) `gd`. Desactiva `display_errors`.
-4. Plesk → Hosting: activa "Redirección permanente 301 de HTTP a HTTPS" y certificado Let's Encrypt.
+3. Plesk → PHP: solo COMPROBAR que la versión es 8.1+ con `pdo_sqlite` (y `gd`). No cambies nada a nivel
+   de dominio: afectaría al resto de webs del dominio. La Porra ya oculta errores y fuerza HTTPS por su cuenta.
+4. (Sin cambios de dominio) El certificado SSL del dominio ya existente sirve tal cual.
 5. Plesk → Tareas programadas, tipo "Ejecutar script PHP":
    - cada minuto (`* * * * *`): `httpdocs/Porra/inc/avisos.php` (revisa que `correo_remitente` sea del dominio)
    - cada 10 minutos (`*/10 * * * *`): `httpdocs/Porra/inc/sync.php`
@@ -70,6 +71,9 @@ el partido. Las jornadas con "Cuenta para la clasificación" desmarcado (histór
    ```
    location ~ ^/Porra/(inc|data)/ { deny all; }
    location ~ ^/Porra/.*\.(sqlite|key|md|zip)$ { deny all; }
-   location ~ /\. { deny all; }
+   location ~ ^/Porra/.*/?\. { deny all; }
+   ```
+   (Todas limitadas a /Porra: no tocan el resto del dominio ni /.well-known, que usa Let's Encrypt.)
+   ```
    ```
 7. Para resetear contraseñas con SSH: `php inc/admin.php claves` (o `clave NOMBRE`, `desbloquear`).
