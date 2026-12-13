@@ -256,6 +256,8 @@ function sincronizar(): array
     $log[] = 'Enlazados: ' . enlazar_partidos();
     $log[] = 'Actualizados: ' . actualizar_partidos();
     $log[] = 'Escudos nuevos: ' . descargar_escudos();
+    require_once __DIR__ . '/correo.php';
+    array_push($log, ...enviar_resumenes());
     guardar_ajuste('ultima_sync', time());
     guardar_ajuste('ultimo_error', null);
     return $log;

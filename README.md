@@ -29,7 +29,7 @@ php inc/sync.php               # sincronizar calendario, resultados y escudos
 
 | Ruta | Qué es |
 |---|---|
-| `index.php` `jornada.php` `editar.php` `perfil.php` `panel.php` `especial.php` `login.php` `salir.php` `avatar.php` `escudo.php` | Únicos PHP accesibles desde la web |
+| `index.php` `jornada.php` `editar.php` `perfil.php` `panel.php` `especial.php` `historico.php` `login.php` `salir.php` `avatar.php` `escudo.php` | Únicos PHP accesibles desde la web |
 | `inc/` | Librería (`lib.php`), API de fútbol (`futbol.php`), config y tareas de consola (`admin.php`, `avisos.php`, `sync.php`). Bloqueada a la web |
 | `assets/` | CSS, JS y fuentes (alojadas aquí: nada se carga de terceros) |
 | `data/` | Solo en local. En Plesk los datos van a `private/porra/`, fuera de la web |

@@ -51,6 +51,10 @@ if (es_post()) { // el token CSRF ya lo ha comprobado requiere_login()
     }
 
     db()->commit();
+    if (es_admin($u)) { // si con esto se ha completado la jornada, sale el correo de resumen
+        require_once __DIR__ . '/inc/correo.php';
+        enviar_resumenes();
+    }
     redirigir("jornada.php?id=$id&ok");
 }
 
@@ -109,12 +113,13 @@ cabecera($j['titulo'], $u);
                 <div class="marcador-estadio">
                     <div class="equipo"><?= escudo($p['local'], $p['local_id']) ?><span><?= e($p['local']) ?></span></div>
                     <div class="centro-marcador">
+                        <span class="fecha"><?= e(fecha_corta($p['inicio'])) ?><?= $hay ? ' · ' . date('H:i', strtotime($p['inicio'])) : '' ?></span>
                         <?php if ($hay): ?>
                             <div class="digitos"><?= $p['goles_local'] ?><i>-</i><?= $p['goles_visitante'] ?></div>
                             <span class="estado final">Final</span>
                         <?php else: ?>
                             <div class="digitos hora"><?= date('H:i', strtotime($p['inicio'])) ?></div>
-                            <span class="estado <?= $cerrado ? 'vivo' : '' ?>"><?= $cerrado ? '● En juego' : fecha_corta($p['inicio']) ?></span>
+                            <span class="estado <?= $cerrado ? 'vivo' : '' ?>"><?= $cerrado ? '● En juego' : 'Abierto' ?></span>
                         <?php endif ?>
                     </div>
                     <div class="equipo"><?= escudo($p['visitante'], $p['visitante_id']) ?><span><?= e($p['visitante']) ?></span></div>

@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
 }
-require __DIR__ . '/lib.php';
+require __DIR__ . '/correo.php';
 
 $simular = in_array('--simular', $argv, true);
 $hasta = date('Y-m-d H:i', time() + cfg('aviso_minutos') * 60);
@@ -76,19 +76,8 @@ if ($pendientes) {
     }
 }
 
+// Jornadas recién terminadas: resumen con resultados y aciertos para todos
+foreach (enviar_resumenes($simular) as $linea) echo "$linea\n";
+
 // Limpieza: los avisos de partidos ya jugados no sirven para nada
 q('DELETE FROM avisos WHERE partido_id IN (SELECT id FROM partidos WHERE inicio < ?)', [date('Y-m-d H:i', strtotime('-2 days'))]);
-
-function enviar_correo(string $para, string $asunto, string $cuerpo): bool
-{
-    $remitente = cfg('correo_remitente');
-    $cabeceras = implode("\r\n", [
-        'From: =?UTF-8?B?' . base64_encode('La Porra ⚽') . "?= <$remitente>",
-        'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=UTF-8',
-        'Content-Transfer-Encoding: base64',
-    ]);
-    // Asunto y cuerpo codificados: ningún texto de usuario puede inyectar cabeceras
-    $asunto = '=?UTF-8?B?' . base64_encode($asunto) . '?=';
-    return mail($para, $asunto, chunk_split(base64_encode($cuerpo)), $cabeceras, '-f' . $remitente);
-}

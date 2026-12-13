@@ -150,6 +150,15 @@ function migrar(PDO $pdo): void
             $st = $pdo->prepare('UPDATE usuarios SET admin = 1 WHERE nombre = ?');
             foreach (cfg('admins') as $nombre) $st->execute([$nombre]);
         },
+        // Correo de resumen al terminar cada jornada (uno por jornada). Las que ya
+        // terminaron hace días se dan por enviadas para no mandar correos viejos.
+        8 => function (PDO $pdo) {
+            $pdo->exec('CREATE TABLE resumenes (jornada_id INTEGER PRIMARY KEY, enviado INTEGER NOT NULL)');
+            $pdo->prepare('INSERT INTO resumenes (jornada_id, enviado)
+                           SELECT jornada_id, 0 FROM partidos GROUP BY jornada_id
+                           HAVING SUM(goles_local IS NULL) = 0 AND MAX(inicio) < ?')
+                ->execute([date('Y-m-d H:i', strtotime('-2 days'))]);
+        },
     ];
     $version = (int) $pdo->query('PRAGMA user_version')->fetchColumn();
     foreach ($migraciones as $v => $sql) {
@@ -515,19 +524,30 @@ function usuarios(): array
     return q('SELECT id, nombre, avatar FROM usuarios ORDER BY orden, id')->fetchAll();
 }
 
-// Primero las vivas (en juego o por jugar), de la más cercana a la más lejana;
-// después las ya jugadas, de la más reciente a la más antigua.
-function jornadas(?int $limite = null): array
+const MAX_JORNADAS_INICIO = 5;
+
+// Una jornada está "viva" mientras le falte algún resultado (o no tenga partidos) y hasta
+// un día después de su último partido. Las demás, y las importadas del Keep, son histórico.
+function sql_jornadas(bool $vivas): string
 {
-    $sql = 'SELECT j.*, MIN(p.inicio) AS desde, MAX(p.inicio) AS hasta,
-                   (MAX(p.inicio) IS NULL OR MAX(p.inicio) >= :corte) AS viva
+    return 'SELECT j.*, MIN(p.inicio) AS desde, MAX(p.inicio) AS hasta
             FROM jornadas j LEFT JOIN partidos p ON p.jornada_id = j.id
             GROUP BY j.id
-            ORDER BY viva DESC,
-                     CASE WHEN viva THEN COALESCE(MIN(p.inicio), j.creada) END ASC,
-                     MIN(p.inicio) DESC, j.id DESC';
-    if ($limite) $sql .= ' LIMIT ' . (int) $limite;
-    // Una jornada sigue "viva" hasta un día después de su último partido
+            HAVING ' . ($vivas ? '' : 'NOT ') . '(j.cuenta = 1 AND (COUNT(p.id) = 0
+                   OR SUM(p.goles_local IS NULL OR p.goles_visitante IS NULL) > 0 OR MAX(p.inicio) >= :corte))';
+}
+
+// Inicio: las vivas, de la más cercana a la más lejana (como mucho 5, Liga y Europa juntas)
+function jornadas_vivas(int $limite = MAX_JORNADAS_INICIO): array
+{
+    $sql = sql_jornadas(true) . ' ORDER BY COALESCE(MIN(p.inicio), j.creada), j.id LIMIT ' . (int) $limite;
+    return con_partidos(q($sql, ['corte' => date('Y-m-d H:i', strtotime('-1 day'))])->fetchAll());
+}
+
+// Histórico: las terminadas, de la más reciente a la más antigua
+function jornadas_historico(): array
+{
+    $sql = sql_jornadas(false) . ' ORDER BY MIN(p.inicio) DESC, j.id DESC';
     return con_partidos(q($sql, ['corte' => date('Y-m-d H:i', strtotime('-1 day'))])->fetchAll());
 }
 
@@ -566,9 +586,36 @@ function estado_jornada(array $j): array
     $ps = $j['partidos'];
     if (!$ps) return ['vacia', 'Sin partidos'];
     if (!$j['cuenta']) return ['historica', 'Histórica'];
-    if (count(array_filter($ps, 'tiene_resultado')) === count($ps)) return ['terminada', 'Terminada'];
+    if (count(array_filter($ps, 'tiene_resultado')) === count($ps)) {
+        $n = aciertos_jornada($j);
+        return ['terminada', '🎯 ' . ($n === 1 ? '1 acierto' : "$n aciertos")];
+    }
     if (array_filter($ps, 'empezado')) return ['en-juego', 'En juego'];
     return ['abierta', 'Abierta'];
+}
+
+// Total de resultados acertados en la jornada, sumando los de todos
+function aciertos_jornada(array $j): int
+{
+    $n = 0;
+    foreach ($j['partidos'] as $p) {
+        foreach ($p['pronosticos'] as $pr) $n += acierto($p, $pr) ? 1 : 0;
+    }
+    return $n;
+}
+
+// Aciertos de cada usuario en jornadas que puntúan (los puntos del Keep no tienen detalle)
+function aciertos_por_usuario(): array
+{
+    $filas = q('SELECT pr.usuario_id, j.titulo, p.local, p.visitante, p.goles_local, p.goles_visitante, p.inicio
+                FROM pronosticos pr
+                JOIN partidos p ON p.id = pr.partido_id
+                     AND p.goles_local = pr.goles_local AND p.goles_visitante = pr.goles_visitante
+                JOIN jornadas j ON j.id = p.jornada_id AND j.cuenta = 1
+                ORDER BY p.inicio DESC')->fetchAll();
+    $por = [];
+    foreach ($filas as $f) $por[$f['usuario_id']][] = $f;
+    return $por;
 }
 
 // Partidos aún abiertos en los que el usuario no ha pronosticado.
@@ -579,7 +626,7 @@ function pendientes(array $j, int $uid): int
 
 function clasificacion(): array
 {
-    $filas = q('SELECT u.id, u.nombre, u.avatar, u.puntos_iniciales + COUNT(p.id) AS puntos
+    $filas = q('SELECT u.id, u.nombre, u.avatar, u.puntos_iniciales, u.puntos_iniciales + COUNT(p.id) AS puntos
                 FROM usuarios u
                 LEFT JOIN pronosticos pr ON pr.usuario_id = u.id
                 LEFT JOIN partidos p ON p.id = pr.partido_id
@@ -617,6 +664,44 @@ function equipos_conocidos(): array
 }
 
 /* ---------- Layout ---------- */
+
+// Tarjeta resumen de una jornada (inicio e histórico)
+function tarjeta_jornada(array $j, array $u, array $usuarios): void
+{
+    [$clase, $texto] = estado_jornada($j);
+    $faltan = pendientes($j, $u['id']); ?>
+    <a class="card jornada <?= $clase ?>" href="jornada.php?id=<?= $j['id'] ?>">
+        <header>
+            <h3><?= e($j['titulo']) ?></h3>
+            <span class="chip <?= $clase ?>"><?= e($texto) ?></span>
+        </header>
+        <?php if ($faltan): ?>
+            <div class="aviso">⚠️ Te falta pronosticar <?= $faltan === 1 ? '1 partido' : "$faltan partidos" ?></div>
+        <?php endif ?>
+        <?php foreach ($j['partidos'] as $p): ?>
+            <div class="mini">
+                <div class="mini-partido">
+                    <span class="lado"><?= escudo($p['local'], $p['local_id']) ?><span><?= e($p['local']) ?></span></span>
+                    <span class="marca">
+                        <b class="<?= tiene_resultado($p) ? 'final' : '' ?>"><?= tiene_resultado($p) ? $p['goles_local'] . '-' . $p['goles_visitante'] : date('H:i', strtotime($p['inicio'])) ?></b>
+                        <small><?= e(fecha_corta($p['inicio'])) ?></small>
+                    </span>
+                    <span class="lado der"><span><?= e($p['visitante']) ?></span><?= escudo($p['visitante'], $p['visitante_id']) ?></span>
+                </div>
+                <div class="mini-pron">
+                    <?php foreach ($usuarios as $us):
+                        $pr = $p['pronosticos'][$us['id']] ?? null; ?>
+                        <span class="<?= acierto($p, $pr) ? 'acierto' : '' ?> <?= $pr ? '' : 'falta' ?>" title="<?= e($us['nombre']) ?>">
+                            <?= avatar($us, 'xs') ?>
+                            <?= e($us['nombre']) ?>
+                            <b><?= $pr ? $pr['goles_local'] . '-' . $pr['goles_visitante'] : '–' ?></b>
+                        </span>
+                    <?php endforeach ?>
+                </div>
+            </div>
+        <?php endforeach ?>
+    </a>
+<?php }
 
 function version_asset(string $ruta): string
 {
