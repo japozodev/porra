@@ -494,6 +494,15 @@ function id_equipo(string $nombre): ?int
     return $mapa[$clave($nombre)] ?? null;
 }
 
+function archivo_logo_liga(): ?string
+{
+    foreach (['png', 'svg'] as $ext) {
+        $f = ruta_datos('escudos') . "/liga.$ext";
+        if (is_file($f)) return $f;
+    }
+    return null;
+}
+
 function archivo_escudo(int $id): ?string
 {
     foreach (['png', 'svg'] as $ext) {
@@ -727,7 +736,14 @@ function cabecera(string $titulo, ?array $u = null): void
 <body>
 <header class="top">
     <div class="wrap top-in">
-        <a class="logo" href="./"><span class="balon">⚽</span><span>PORRA</span></a>
+        <div class="marca-top">
+            <a class="logo" href="./"><span class="balon">⚽</span><span>PORRA</span></a>
+            <?php if ($u): ?>
+                <a class="logo-liga" href="liga.php" title="LaLiga: clasificación y resultados" aria-label="LaLiga: clasificación y resultados">
+                    <?php if (archivo_logo_liga()): ?><img src="escudo.php?liga" alt=""><?php else: ?><span>LaLiga</span><?php endif ?>
+                </a>
+            <?php endif ?>
+        </div>
         <?php if ($u): ?>
             <nav>
                 <?php if (es_admin($u)): ?>

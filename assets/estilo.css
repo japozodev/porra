@@ -532,11 +532,11 @@ a.boton-chip { text-decoration: none; }
 .aciertos-pop {
   width: min(92vw, 420px); max-height: 75vh; overflow: auto;
   margin: auto; padding: 16px;
-  background: var(--card); color: var(--texto);
+  background: linear-gradient(var(--card), var(--card)), var(--noche); color: var(--texto);
   border: 1px solid rgba(255, 201, 60, .45); border-radius: var(--radio);
   box-shadow: 0 20px 60px rgba(0, 0, 0, .6);
 }
-.aciertos-pop::backdrop { background: rgba(0, 0, 0, .55); }
+.aciertos-pop::backdrop { background: rgba(0, 0, 0, .65); backdrop-filter: blur(2px); }
 .aciertos-pop header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .aciertos-pop header b { flex: 1; font: 800 1.3rem var(--cond); text-transform: uppercase; }
 .aciertos-pop .cerrar { background: none; border: 0; color: var(--suave); font-size: 1.1rem; cursor: pointer; padding: 4px 6px; }
@@ -545,3 +545,51 @@ a.boton-chip { text-decoration: none; }
 .aciertos-pop li small { color: var(--suave); font-size: .8rem; }
 .aciertos-pop li span { font-weight: 700; }
 .aciertos-pop li b { color: var(--oro); font: 800 1.1rem var(--cond); margin: 0 4px; }
+
+/* ---------- LaLiga ---------- */
+.marca-top { display: flex; align-items: center; gap: 12px; }
+.logo-liga {
+  display: grid; place-items: center; height: 34px; min-width: 34px; padding: 3px 6px;
+  background: #fff; border-radius: 9px; box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+}
+.logo-liga img { height: 26px; width: auto; display: block; }
+.logo-liga span { font: 800 .8rem var(--cond); color: #0b1a12; text-transform: uppercase; }
+.liga { display: grid; gap: 4px; }
+.liga .rotulo { margin: 18px 2px 12px; }
+.liga .rotulo-fila .chip { font-size: 1.3rem; padding: 2px 14px; text-decoration: none; }
+.liga-jornada { display: grid; gap: 4px; padding: 8px 14px 12px; }
+.liga-jornada .dia { margin: 10px 0 2px; font-size: .85rem; }
+.liga-jornada .mini-partido { padding: 7px 4px; border-radius: 10px; }
+.mini-partido.nuestro, .liga-tabla tr.nuestro td { background: rgba(200, 244, 58, .06); }
+.mini-partido b.vivo, .marca small.vivo { color: var(--rojo); }
+.liga-tabla { padding: 6px 4px 10px; overflow-x: auto; }
+.liga-tabla table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.liga-tabla th { font: 700 .75rem var(--cond); color: var(--suave); text-transform: uppercase; letter-spacing: .06em; padding: 6px 4px; text-align: center; }
+.liga-tabla td { padding: 7px 4px; text-align: center; border-top: 1px solid var(--borde); font-size: .92rem; }
+.liga-tabla .izq { text-align: left; width: 100%; }
+.liga-tabla td:not(.izq), .liga-tabla th:not(.izq) { min-width: 26px; }
+.liga-tabla .lado { font-weight: 700; }
+.liga-tabla .lado span:not(.escudo) { max-width: 34vw; }
+.liga-tabla .escudo { width: 22px; height: 24px; font-size: .55rem; }
+.liga-tabla .pos { font: 800 1rem var(--cond); width: 28px; box-shadow: inset 3px 0 0 transparent; }
+.liga-tabla .pts { font: 800 1.15rem var(--cond); }
+.liga-tabla tr.champions .pos { box-shadow: inset 3px 0 0 var(--azul); }
+.liga-tabla tr.europa .pos { box-shadow: inset 3px 0 0 #ff9f43; }
+.liga-tabla tr.conference .pos { box-shadow: inset 3px 0 0 var(--lima); }
+.liga-tabla tr.descenso .pos { box-shadow: inset 3px 0 0 var(--rojo); }
+.liga-tabla .ancho { display: none; }
+.leyenda { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 10px 0; font-size: .78rem; color: var(--suave); }
+.leyenda span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.leyenda .champions::before { background: var(--azul); }
+.leyenda .europa::before { background: #ff9f43; }
+.leyenda .conference::before { background: var(--lima); }
+.leyenda .descenso::before { background: var(--rojo); }
+@media (min-width: 720px) {
+  .liga-tabla .ancho { display: table-cell; }
+  .liga-tabla .lado span:not(.escudo) { max-width: none; }
+}
+@media (min-width: 960px) {
+  .liga { grid-template-columns: 1fr 1.2fr; gap: 28px; align-items: start; }
+}
+.correos { display: flex; flex-wrap: wrap; gap: 6px; }
+.correos .pista { width: 100%; margin-top: 6px; }

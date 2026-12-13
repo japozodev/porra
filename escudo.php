@@ -5,7 +5,7 @@ require __DIR__ . '/inc/lib.php';
 if (!usuario()) prohibido();
 
 $id = filter_input(INPUT_GET, 't', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-$archivo = $id ? archivo_escudo($id) : null;
+$archivo = isset($_GET['liga']) ? archivo_logo_liga() : ($id ? archivo_escudo($id) : null);
 if (!$archivo) {
     http_response_code(404);
     exit;

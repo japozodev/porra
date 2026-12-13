@@ -258,6 +258,11 @@ function sincronizar(): array
     $log[] = 'Escudos nuevos: ' . descargar_escudos();
     require_once __DIR__ . '/correo.php';
     array_push($log, ...enviar_resumenes());
+    try {
+        if (liga_caducada(datos_liga())) $log[] = 'LaLiga: ' . count(actualizar_liga()['tabla']) . ' equipos';
+    } catch (Throwable $e) {
+        $log[] = 'LaLiga: ' . $e->getMessage(); // no tumba el resto de la sincronización
+    }
     guardar_ajuste('ultima_sync', time());
     guardar_ajuste('ultimo_error', null);
     return $log;
@@ -311,26 +316,121 @@ function descargar_escudos(int $max = 15): int
     // Equipos de la porra: los enlazados con la API y los que se reconocen por el nombre
     $usados = q('SELECT local_id FROM partidos WHERE local_id IS NOT NULL UNION SELECT visitante_id FROM partidos WHERE visitante_id IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN);
     foreach (equipos_conocidos() as $nombre) $usados[] = id_equipo($nombre);
+    foreach (array_keys(equipos_laliga()) as $id) $usados[] = $id; // toda Primera, para la página de LaLiga
     $usados = array_values(array_unique(array_filter(array_map('intval', $usados))));
     if (!$usados) return 0;
     $ids = q('SELECT equipo_id, url FROM escudos_url WHERE equipo_id IN (' . implode(',', $usados) . ')')->fetchAll();
     $n = 0;
     foreach ($ids as $e) {
         if ($n >= $max || archivo_escudo((int) $e['equipo_id'])) continue;
-        [$codigo, , $datos] = http_get($e['url'], [], 10, 300_000);
-        if (!is_string($datos) || $codigo !== 200 || strlen($datos) > 300_000) continue;
-
-        if (str_starts_with($datos, "\x89PNG\r\n\x1a\n")) {
-            $ext = 'png';
-        } elseif (preg_match('/<svg[\s>]/i', $datos) && !preg_match('/<script|\son\w+\s*=|javascript:|<foreignObject/i', $datos)) {
-            $ext = 'svg';
-        } else {
-            continue;
-        }
-        file_put_contents("$dir/{$e['equipo_id']}.$ext", $datos, LOCK_EX);
-        $n++;
+        if (descargar_imagen($e['url'], "$dir/{$e['equipo_id']}")) $n++;
     }
     return $n;
+}
+
+// Baja una imagen de crests.football-data.org y la guarda como $destino.png|.svg
+// si es un PNG de verdad o un SVG sin scripts.
+function descargar_imagen(string $url, string $destino): bool
+{
+    if (!str_starts_with($url, 'https://crests.football-data.org/')) return false;
+    [$codigo, , $datos] = http_get($url, [], 10, 300_000);
+    if (!is_string($datos) || $codigo !== 200 || strlen($datos) > 300_000) return false;
+    if (str_starts_with($datos, "\x89PNG\r\n\x1a\n")) {
+        $ext = 'png';
+    } elseif (preg_match('/<svg[\s>]/i', $datos) && !preg_match('/<script|\son\w+\s*=|javascript:|<foreignObject/i', $datos)) {
+        $ext = 'svg';
+    } else {
+        return false;
+    }
+    return file_put_contents("$destino.$ext", $datos, LOCK_EX) !== false;
+}
+
+/* ---------- LaLiga: clasificación y jornadas de Primera ---------- */
+
+const LIGA_CADUCA = 600;       // refrescar si los datos tienen más de 10 minutos
+const LIGA_CADUCA_VIVO = 180;  // ... o 3 minutos si hay partidos en juego
+
+// Datos guardados: ['actualizado', 'tabla' => [...], 'partidos' => [...]] o null
+function datos_liga(): ?array
+{
+    return ajuste('liga');
+}
+
+function liga_caducada(?array $d): bool
+{
+    if (!$d) return true;
+    $vivo = (bool) array_filter($d['partidos'], fn($p) => in_array($p['estado'], ['IN_PLAY', 'PAUSED'], true));
+    return time() - $d['actualizado'] > ($vivo ? LIGA_CADUCA_VIVO : LIGA_CADUCA);
+}
+
+// 2 peticiones: clasificación y todos los partidos de la temporada (≈400 KB)
+function actualizar_liga(): array
+{
+    guardar_ajuste('liga_intento', time());
+    $st = api_get('competitions/PD/standings');
+    $tabla = [];
+    foreach ($st['standings'][0]['table'] ?? [] as $f) {
+        $id = (int) ($f['team']['id'] ?? 0);
+        $crest = $f['team']['crest'] ?? null;
+        if ($id && is_string($crest)) q('INSERT OR REPLACE INTO escudos_url (equipo_id, url) VALUES (?, ?)', [$id, $crest]);
+        $tabla[] = [
+            'pos' => (int) $f['position'], 'id' => $id, 'nombre' => nombre_equipo($f['team'] ?? null),
+            'pj' => (int) $f['playedGames'], 'g' => (int) $f['won'], 'e' => (int) $f['draw'], 'p' => (int) $f['lost'],
+            'gf' => (int) $f['goalsFor'], 'gc' => (int) $f['goalsAgainst'], 'dg' => (int) $f['goalDifference'], 'pts' => (int) $f['points'],
+        ];
+    }
+
+    $r = api_get('competitions/PD/matches');
+    $partidos = [];
+    foreach ($r['matches'] ?? [] as $m) {
+        if (!isset($m['matchday'], $m['utcDate'])) continue;
+        [$gl, $gv] = goles_finales($m['score'] ?? []);
+        $partidos[] = [
+            'md' => (int) $m['matchday'], 'inicio' => utc_a_local($m['utcDate']), 'estado' => (string) ($m['status'] ?? ''),
+            'local' => nombre_equipo($m['homeTeam'] ?? null), 'local_id' => (int) ($m['homeTeam']['id'] ?? 0),
+            'visitante' => nombre_equipo($m['awayTeam'] ?? null), 'visitante_id' => (int) ($m['awayTeam']['id'] ?? 0),
+            'gl' => $gl, 'gv' => $gv,
+        ];
+    }
+    usort($partidos, fn($a, $b) => [$a['md'], $a['inicio']] <=> [$b['md'], $b['inicio']]);
+
+    if (!$tabla || !$partidos) throw new RuntimeException('La API no ha devuelto la clasificación de LaLiga');
+    $datos = ['actualizado' => time(), 'tabla' => $tabla, 'partidos' => $partidos];
+    guardar_ajuste('liga', $datos);
+
+    // Logo de LaLiga (una vez) y escudos que falten
+    $emblema = $st['competition']['emblem'] ?? null;
+    if (is_string($emblema) && !archivo_logo_liga()) descargar_imagen($emblema, ruta_datos('escudos') . '/liga');
+    descargar_escudos();
+    return $datos;
+}
+
+// Para la página de LaLiga: refresca si toca, sin repetir intentos fallidos más de una vez por minuto.
+// Si la API falla, se sigue mostrando lo último que se guardó.
+function liga_al_dia(): ?array
+{
+    $d = datos_liga();
+    if (!liga_caducada($d) || !api_token() || time() - (int) ajuste('liga_intento', 0) < 60) return $d;
+    try {
+        return actualizar_liga();
+    } catch (Throwable $e) {
+        error_log('Porra: LaLiga: ' . $e->getMessage());
+        return $d;
+    }
+}
+
+// Jornada a mostrar por defecto: la última con al menos la mitad de sus partidos empezados
+// (así no cuentan los partidos sueltos adelantados, como los de la Supercopa)
+function jornada_liga_actual(array $partidos): int
+{
+    $total = $empezados = [];
+    foreach ($partidos as $p) {
+        $total[$p['md']] = ($total[$p['md']] ?? 0) + 1;
+        if ($p['inicio'] <= ahora() && $p['estado'] !== 'POSTPONED') $empezados[$p['md']] = ($empezados[$p['md']] ?? 0) + 1;
+    }
+    $md = 1;
+    foreach ($empezados as $j => $n) if ($n * 2 >= $total[$j]) $md = max($md, $j);
+    return $md;
 }
 
 /* ---------- Propuestas de jornada ---------- */

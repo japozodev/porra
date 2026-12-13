@@ -49,6 +49,8 @@ $laliga = equipos_laliga();
 $seguidos = array_flip(equipos_seguidos());
 $ultima = ajuste('ultima_sync');
 $error = ajuste('ultimo_error');
+$correos = q("SELECT nombre, email IS NOT NULL AND email != '' AS tiene FROM usuarios ORDER BY orden, id")->fetchAll();
+$conCorreo = count(array_filter($correos, fn($c) => $c['tiene']));
 
 cabecera('Panel', $u);
 ?>
@@ -60,6 +62,14 @@ cabecera('Panel', $u);
     <div class="acciones">
         <a class="accion" href="especial.php"><span>🏆</span><b>Jornada especial</b><small>Mundial, Champions, Premier… elige los partidos más golosos</small></a>
         <a class="accion" href="editar.php"><span>✍️</span><b>Jornada a mano</b><small>Escribe tú los partidos (Europa League, Copa…)</small></a>
+    </div>
+
+    <h2 class="rotulo">📧 Correo puesto: <?= $conCorreo ?> de <?= count($correos) ?></h2>
+    <div class="card correos">
+        <?php foreach ($correos as $c): ?>
+            <span class="chip <?= $c['tiene'] ? 'abierta' : '' ?>"><?= $c['tiene'] ? '✓' : '✗' ?> <?= e($c['nombre']) ?></span>
+        <?php endforeach ?>
+        <p class="pista">Solo a quien lo tiene en su perfil le llegan los avisos y el resumen de cada jornada.</p>
     </div>
 
     <?php if ($pendientes): ?>
