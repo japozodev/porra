@@ -301,7 +301,10 @@ function api_token_existe(): bool
     return is_file(ruta_datos('football-data.token'));
 }
 
-// Equipos cuyos partidos no da la API gratuita: se meten y se puntúan a mano
+// Competición de los partidos de esos equipos leídos de Marca (ver futbol.php)
+const MARCA_COMP = 'PF';
+
+// Equipos cuyos partidos no da la API gratuita: salen de Marca o se meten a mano
 function equipos_a_mano(): array
 {
     return ajuste('equipos_a_mano', ['Cultural Leonesa']);

@@ -21,6 +21,11 @@ return [
     'correo_remitente' => 'porra@japozo.dev',
     'aviso_minutos' => 10, // avisar si falta el pronóstico y el partido empieza en <= N minutos
 
+    // Calendario de los equipos fuera de la API (Cultural…): página de Marca de su liga y grupo.
+    // Si la Cultural cambia de categoría, se cambia aquí.
+    // Va la URL final: no se siguen redirecciones.
+    'calendario_marca' => 'https://www.marca.com/futbol/primera-rfef/grupo-1-calendario.shtml',
+
     // Administradores: crean jornadas, ponen resultados y usan el panel. Solo se aplica
     // al migrar la BD; después se cambia con: php inc/admin.php rol NOMBRE admin|usuario
     'admins' => ['Pozo', 'Carlos'],

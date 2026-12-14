@@ -52,13 +52,17 @@ foreach ($porUsuario as $uid => $partidos) {
 }
 
 // Admins: partidos que ya han acabado (≈2 h 15 min) y siguen sin resultado.
-// Sobre todo los "a mano" (Cultural…); los de la API también si se retrasan mucho.
+// Sobre todo los "a mano"; los de Marca (Cultural…) a las 3 h, que se mira cada 30 min;
+// los de la API también si se retrasan mucho.
 $pendientes = array_filter(resultados_pendientes(), fn($p) =>
     !q('SELECT 1 FROM avisos_resultado WHERE partido_id = ?', [$p['id']])->fetchColumn()
-    && ($p['api_id'] === null || $p['inicio'] <= date('Y-m-d H:i', strtotime('-6 hours'))));
+    && ($p['api_id'] === null
+        || ($p['competicion'] === MARCA_COMP && $p['inicio'] <= date('Y-m-d H:i', strtotime('-3 hours')))
+        || $p['inicio'] <= date('Y-m-d H:i', strtotime('-6 hours'))));
 if ($pendientes) {
     $admins = q("SELECT nombre, email FROM usuarios WHERE admin = 1 AND email IS NOT NULL AND email != ''")->fetchAll();
-    $lineas = array_map(fn($p) => sprintf("  📝 %s - %s (%s)%s", $p['local'], $p['visitante'], $p['titulo'], $p['api_id'] ? '' : ' · a mano'), $pendientes);
+    $lineas = array_map(fn($p) => sprintf("  📝 %s - %s (%s)%s", $p['local'], $p['visitante'], $p['titulo'],
+        !$p['api_id'] ? ' · a mano' : ($p['competicion'] === MARCA_COMP ? ' · Marca aún no lo tiene' : '')), $pendientes);
     $cuerpo = "Hay partidos terminados sin resultado en la porra:\n\n" . implode("\n", $lineas)
         . "\n\nPonlos desde el panel:\n" . rtrim(cfg('url'), '/') . "/panel.php\n";
     $asunto = count($pendientes) === 1 ? '📝 Falta un resultado en la porra' : '📝 Faltan ' . count($pendientes) . ' resultados en la porra';

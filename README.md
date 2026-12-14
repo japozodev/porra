@@ -24,6 +24,12 @@ php inc/sync.php               # sincronizar calendario, resultados y escudos
 - **Enlace automático**: los partidos escritos a mano se enlazan con la API si coinciden equipos y fecha (±6 días).
 - **Escudos**: se descargan de crests.football-data.org (solo PNG o SVG sin scripts) y se sirven desde aquí.
 - Europa League y Copa del Rey no están en el plan gratuito: se añaden a mano.
+- **Equipos fuera de la API** (Cultural Leonesa; se cambian en el Panel): sus partidos se leen de la página
+  de calendario de Marca (`calendario_marca` en `inc/config.php`) cada 6 horas, y cada 30 minutos en día de
+  partido mientras falte el resultado. Entran solos en la jornada de Liga de ese fin de semana, con escudo.
+  El resultado se rellena si Marca lo tiene (solo con el partido acabado y si nadie lo ha puesto a mano);
+  si no, va a mano. Sin hora publicada, el partido queda a las 12:00 hasta que Marca la fije.
+  Si Marca cambia la web, el error sale en el Panel y se vuelve a pedir añadirlos a mano.
 
 ## Estructura
 

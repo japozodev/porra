@@ -17,6 +17,14 @@ const COMPETICIONES = [
     'PPL' => 'Primeira Liga', 'DED' => 'Eredivisie', 'ELC' => 'Championship', 'BSA' => 'Brasileirão',
 ];
 
+// Equipos fuera de la API (Cultural…): sus partidos salen del calendario de Marca, como competición
+// MARCA_COMP y con api_id negativo para no chocar con los de football-data.org. Sus ids de escudo
+// van desplazados por el mismo motivo.
+const MARCA_ESCUDO = 9_000_000;
+
+// Solo se descargan escudos de estos sitios
+const ORIGENES_ESCUDO = ['https://crests.football-data.org/', 'https://objetos.estaticos-marca.com/iconos/'];
+
 // Reglas de la porra: en Liga, estos equipos; en Champions, todos los españoles
 const SEGUIDOS_POR_DEFECTO = ['Real Madrid', 'Barcelona', 'Atlético', 'Athletic', 'Sevilla'];
 const DIAS_PROPUESTA = 10; // proponer jornadas que empiezan en los próximos N días
@@ -170,6 +178,22 @@ function goles_finales(array $s): array
     return [isset($ft['home']) ? (int) $ft['home'] : null, isset($ft['away']) ? (int) $ft['away'] : null];
 }
 
+// Alta o actualización de un partido del calendario (de la API o de Marca)
+function insertar_calendario(array $c): void
+{
+    q('INSERT INTO calendario (api_id, competicion, jornada_api, fase, inicio, estado, local, visitante,
+                               local_id, visitante_id, goles_local, goles_visitante, actualizado)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (api_id) DO UPDATE SET
+           competicion = excluded.competicion, jornada_api = excluded.jornada_api, fase = excluded.fase,
+           inicio = excluded.inicio, estado = excluded.estado, local = excluded.local, visitante = excluded.visitante,
+           local_id = excluded.local_id, visitante_id = excluded.visitante_id,
+           goles_local = excluded.goles_local, goles_visitante = excluded.goles_visitante, actualizado = excluded.actualizado', [
+        $c['api_id'], $c['competicion'], $c['jornada_api'], $c['fase'], $c['inicio'], $c['estado'], $c['local'], $c['visitante'],
+        $c['local_id'], $c['visitante_id'], $c['goles_local'], $c['goles_visitante'], time(),
+    ]);
+}
+
 function guardar_calendario(array $partidos, string $competicionPorDefecto = ''): int
 {
     $n = 0;
@@ -177,25 +201,18 @@ function guardar_calendario(array $partidos, string $competicionPorDefecto = '')
         if (!is_array($m) || !isset($m['id'], $m['utcDate'], $m['status'])) continue;
         $terminado = in_array($m['status'], ['FINISHED', 'AWARDED'], true);
         [$gl, $gv] = $terminado ? goles_finales($m['score'] ?? []) : [null, null];
-        q('INSERT INTO calendario (api_id, competicion, jornada_api, fase, inicio, estado, local, visitante,
-                                   local_id, visitante_id, goles_local, goles_visitante, actualizado)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (api_id) DO UPDATE SET
-               competicion = excluded.competicion, jornada_api = excluded.jornada_api, fase = excluded.fase,
-               inicio = excluded.inicio, estado = excluded.estado, local = excluded.local, visitante = excluded.visitante,
-               local_id = excluded.local_id, visitante_id = excluded.visitante_id,
-               goles_local = excluded.goles_local, goles_visitante = excluded.goles_visitante, actualizado = excluded.actualizado', [
-            (int) $m['id'],
-            texto($m['competition']['code'] ?? $competicionPorDefecto, 10),
-            isset($m['matchday']) ? (int) $m['matchday'] : null,
-            texto($m['stage'] ?? '', 30),
-            utc_a_local($m['utcDate']),
-            texto($m['status'], 20),
-            nombre_equipo($m['homeTeam'] ?? null),
-            nombre_equipo($m['awayTeam'] ?? null),
-            isset($m['homeTeam']['id']) ? (int) $m['homeTeam']['id'] : null,
-            isset($m['awayTeam']['id']) ? (int) $m['awayTeam']['id'] : null,
-            $gl, $gv, time(),
+        insertar_calendario([
+            'api_id' => (int) $m['id'],
+            'competicion' => texto($m['competition']['code'] ?? $competicionPorDefecto, 10),
+            'jornada_api' => isset($m['matchday']) ? (int) $m['matchday'] : null,
+            'fase' => texto($m['stage'] ?? '', 30),
+            'inicio' => utc_a_local($m['utcDate']),
+            'estado' => texto($m['status'], 20),
+            'local' => nombre_equipo($m['homeTeam'] ?? null),
+            'visitante' => nombre_equipo($m['awayTeam'] ?? null),
+            'local_id' => isset($m['homeTeam']['id']) ? (int) $m['homeTeam']['id'] : null,
+            'visitante_id' => isset($m['awayTeam']['id']) ? (int) $m['awayTeam']['id'] : null,
+            'goles_local' => $gl, 'goles_visitante' => $gv,
         ]);
         foreach (['homeTeam', 'awayTeam'] as $lado) {
             $crest = $m[$lado]['crest'] ?? null;
@@ -251,6 +268,15 @@ function sincronizar(): array
             guardar_ajuste('equipos_pd_fecha', date('Y-m-d'));
             $log[] = 'Equipos de LaLiga: ' . count($equipos);
         }
+    }
+
+    // 4. Equipos fuera de la API, desde Marca. Si falla, se siguen metiendo a mano como siempre.
+    try {
+        if (marca_caducada()) $log[] = 'Marca: ' . actualizar_marca() . ' partidos';
+        guardar_ajuste('marca_error', null);
+    } catch (Throwable $e) {
+        guardar_ajuste('marca_error', date('d/m H:i') . ' · ' . $e->getMessage());
+        $log[] = 'Marca: ' . $e->getMessage();
     }
 
     $log[] = 'Enlazados: ' . enlazar_partidos();
@@ -328,11 +354,11 @@ function descargar_escudos(int $max = 15): int
     return $n;
 }
 
-// Baja una imagen de crests.football-data.org y la guarda como $destino.png|.svg
+// Baja una imagen de ORIGENES_ESCUDO y la guarda como $destino.png|.svg
 // si es un PNG de verdad o un SVG sin scripts.
 function descargar_imagen(string $url, string $destino): bool
 {
-    if (!str_starts_with($url, 'https://crests.football-data.org/')) return false;
+    if (!array_filter(ORIGENES_ESCUDO, fn($o) => str_starts_with($url, $o))) return false;
     [$codigo, , $datos] = http_get($url, [], 10, 300_000);
     if (!is_string($datos) || $codigo !== 200 || strlen($datos) > 300_000) return false;
     if (str_starts_with($datos, "\x89PNG\r\n\x1a\n")) {
@@ -433,6 +459,100 @@ function jornada_liga_actual(array $partidos): int
     return $md;
 }
 
+/* ---------- Equipos fuera de la API: calendario de Marca ---------- */
+
+// Una vez cada 6 horas; en día de partido, cada 30 minutos mientras falte el resultado
+function marca_caducada(): bool
+{
+    if (!equipos_a_mano()) return false;
+    $hace = time() - (int) ajuste('marca_fecha', 0);
+    if ($hace > 6 * 3600) return true;
+    return $hace > 1800 && q("SELECT 1 FROM calendario WHERE competicion = ? AND goles_local IS NULL AND inicio BETWEEN ? AND ?",
+        [MARCA_COMP, date('Y-m-d H:i', strtotime('-12 hours')), date('Y-m-d H:i', strtotime('-150 minutes'))])->fetchColumn();
+}
+
+// Lee la página de calendario de Marca: fechas del JSON-LD ("Local - Visitante" → UTC, sin hora
+// si aún no está fijada) y escudos y marcadores de la tabla. Guarda solo los partidos de los
+// equipos a mano. Devuelve cuántos.
+function actualizar_marca(): int
+{
+    [$codigo, , $html, $fallo] = http_get(cfg('calendario_marca'), ['User-Agent: Mozilla/5.0 (Porra)'], 20);
+    if (!is_string($html) || $codigo !== 200) throw new RuntimeException("Marca ($codigo) $fallo");
+
+    $fechas = [];
+    if (preg_match('#<script type="application/ld\+json">(.*?)</script>#s', $html, $m)) {
+        foreach (json_decode($m[1], true) ?: [] as $ev) {
+            if (isset($ev['name'], $ev['startDate'])) $fechas[html_entity_decode($ev['name'])] = $ev['startDate'];
+        }
+    }
+    preg_match_all('#<td class="local">(.*?)</td>\s*<td class="resultado">(.*?)</td>\s*<td class="visitante">(.*?)</td>#s', $html, $filas, PREG_SET_ORDER);
+    if (!$fechas || !$filas) throw new RuntimeException('No se encuentra el calendario en la página (¿han cambiado la web?)');
+
+    $aMano = array_map('clave_equipo', equipos_a_mano());
+    $acabado = date('Y-m-d H:i', strtotime('-150 minutes'));
+    $n = 0;
+    foreach ($filas as [, $tdLocal, $tdResultado, $tdVisitante]) {
+        $l = equipo_marca($tdLocal);
+        $v = equipo_marca($tdVisitante);
+        if (!$l || !$v || !array_intersect([clave_equipo($l['nombre']), clave_equipo($v['nombre'])], $aMano)) continue;
+        $fecha = $fechas["{$l['nombre']} - {$v['nombre']}"] ?? '';
+        if (!preg_match('/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})?/', $fecha, $f)) continue;
+
+        // Sin hora todavía: a las 12:00, para que el pronóstico no se quede abierto con el partido empezado
+        $conHora = isset($f[2]) && $f[2] !== '';
+        $inicio = $conHora ? utc_a_local("{$f[1]}T{$f[2]}:00Z") : "{$f[1]} 12:00";
+        // La tabla también enseña el marcador de los que están en juego: solo vale con el partido acabado
+        $gl = $gv = null;
+        if (preg_match('#resultado-partido">\s*(\d{1,2})\s*-\s*(\d{1,2})\s*<#', $tdResultado, $g) && $inicio <= $acabado) {
+            [$gl, $gv] = [(int) $g[1], (int) $g[2]];
+        }
+
+        insertar_calendario([
+            'api_id' => -($l['id'] * 100000 + $v['id']), // cada cruce se juega una vez por temporada
+            'competicion' => MARCA_COMP, 'jornada_api' => null, 'fase' => '', 'inicio' => $inicio,
+            'estado' => $gl !== null ? 'FINISHED' : ($conHora ? 'TIMED' : 'SCHEDULED'),
+            'local' => $l['nombre'], 'visitante' => $v['nombre'],
+            'local_id' => MARCA_ESCUDO + $l['id'], 'visitante_id' => MARCA_ESCUDO + $v['id'],
+            'goles_local' => $gl, 'goles_visitante' => $gv,
+        ]);
+        foreach ([$l, $v] as $e) {
+            if ($e['escudo']) q('INSERT OR REPLACE INTO escudos_url (equipo_id, url) VALUES (?, ?)', [MARCA_ESCUDO + $e['id'], $e['escudo']]);
+        }
+        $n++;
+    }
+    guardar_ajuste('marca_fecha', time());
+    return $n;
+}
+
+// Celda de equipo de la tabla de Marca → ['id', 'nombre', 'escudo'] o null
+function equipo_marca(string $td): ?array
+{
+    if (!preg_match('#equipo_t(\d{1,5})">([^<]+)<#', $td, $m)) return null;
+    $escudo = preg_match('#src="(https://objetos\.estaticos-marca\.com/iconos/[^"]+\.png)"#', $td, $i) ? $i[1] : null;
+    return ['id' => (int) $m[1], 'nombre' => texto(html_entity_decode($m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'), 40), 'escudo' => $escudo];
+}
+
+// Jornada de LaLiga que se juega alrededor de esa fecha (la que más partidos tiene entre la víspera y dos días después)
+function jornada_liga_de(string $inicio): ?int
+{
+    $dia = substr($inicio, 0, 10);
+    $md = q("SELECT jornada_api FROM calendario WHERE competicion = 'PD' AND jornada_api IS NOT NULL AND inicio >= ? AND inicio < ?
+             GROUP BY jornada_api ORDER BY COUNT(*) DESC LIMIT 1",
+        [date('Y-m-d', strtotime("$dia -1 day")), date('Y-m-d', strtotime("$dia +3 days"))])->fetchColumn();
+    return $md === false ? null : (int) $md;
+}
+
+// ¿Ya hay ese día un partido de un equipo a mano metido a mano (sin enlazar)? Así no se propone dos veces.
+function ya_metido_a_mano(array $c): bool
+{
+    $aMano = array_map('clave_equipo', equipos_a_mano());
+    $mismoDia = q('SELECT local, visitante FROM partidos WHERE substr(inicio, 1, 10) = ?', [substr($c['inicio'], 0, 10)])->fetchAll();
+    foreach ($mismoDia as $p) {
+        if (array_intersect([clave_equipo($p['local']), clave_equipo($p['visitante'])], $aMano)) return true;
+    }
+    return false;
+}
+
 /* ---------- Propuestas de jornada ---------- */
 
 function equipos_laliga(): array
@@ -477,6 +597,10 @@ function propuestas(): array
             $grupos[$clave]['titulo'] = 'Jornada ' . $c['jornada_api'] . ' de Liga';
         } elseif ($c['competicion'] === 'CL' && (isset($espanoles[$c['local_id']]) || isset($espanoles[$c['visitante_id']]))) {
             $clave = 'CL-' . date('o-W', strtotime($c['inicio']));
+        } elseif ($c['competicion'] === MARCA_COMP && ($md = jornada_liga_de($c['inicio'])) && !ya_metido_a_mano($c)) {
+            // Cultural…: dentro de la jornada de Liga de ese fin de semana
+            $clave = "PD-$md";
+            $grupos[$clave]['titulo'] = "Jornada $md de Liga";
         } else {
             continue;
         }

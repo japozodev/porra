@@ -15,8 +15,10 @@ if (es_post()) {
             $ids = array_column($grupo['partidos'], 'api_id');
             if ($accion === 'crear') {
                 $jid = crear_jornada_desde_calendario($grupo['titulo'], $ids);
-                // En Liga se abre el editor para añadir los partidos que no da la API (Cultural…)
-                $faltan = str_starts_with($clave, 'PD-') && equipos_a_mano();
+                // En Liga se abre el editor para añadir los partidos que no da la API (Cultural…),
+                // salvo que ya vengan del calendario de Marca
+                $faltan = str_starts_with($clave, 'PD-') && equipos_a_mano()
+                    && !in_array(MARCA_COMP, array_column($grupo['partidos'], 'competicion'), true);
                 redirigir($faltan ? "editar.php?id=$jid&amano" : "jornada.php?id=$jid");
             }
             foreach ($ids as $aid) q('INSERT OR IGNORE INTO descartados (api_id) VALUES (?)', [$aid]);
@@ -49,6 +51,7 @@ $laliga = equipos_laliga();
 $seguidos = array_flip(equipos_seguidos());
 $ultima = ajuste('ultima_sync');
 $error = ajuste('ultimo_error');
+$marcaError = ajuste('marca_error');
 $correos = q("SELECT nombre, email IS NOT NULL AND email != '' AS tiene FROM usuarios ORDER BY orden, id")->fetchAll();
 $conCorreo = count(array_filter($correos, fn($c) => $c['tiene']));
 
@@ -82,10 +85,12 @@ cabecera('Panel', $u);
                 <a href="jornada.php?id=<?= $p['jornada_id'] ?>" class="pendiente">
                     <span><b><?= e($p['local']) ?> - <?= e($p['visitante']) ?></b>
                         <small><?= e($p['titulo']) ?> · <?= e(fecha_corta($p['inicio'])) ?></small></span>
-                    <span class="chip <?= $p['api_id'] ? '' : 'manual' ?>"><?= $p['api_id'] ? '⏳ API' : '✍️ a mano' ?></span>
+                    <?php if (!$p['api_id']): ?><span class="chip manual">✍️ a mano</span>
+                    <?php elseif ($p['competicion'] === MARCA_COMP): ?><span class="chip">📰 Marca</span>
+                    <?php else: ?><span class="chip">⏳ API</span><?php endif ?>
                 </a>
             <?php endforeach ?>
-            <p class="pista">Los de la API llegan solos (con retraso en el plan gratuito); los "a mano" hay que ponerlos.</p>
+            <p class="pista">Los de la API y Marca llegan solos (con retraso); los "a mano" hay que ponerlos.</p>
         </div>
     <?php endif ?>
 
@@ -139,7 +144,9 @@ cabecera('Panel', $u);
     <form method="post" class="card form">
         <?= campo_csrf() ?>
         <input type="hidden" name="accion" value="a-mano">
-        <p class="pista">Al crear una jornada de Liga se os recordará añadir sus partidos a mano (separados por comas). El resultado también va a mano.</p>
+        <p class="pista">Separados por comas. Sus partidos se añaden solos a la jornada de Liga desde el calendario de Marca,
+            y el resultado también si Marca ya lo tiene; si no, va a mano. Si Marca falla, se os recordará añadirlos a mano.</p>
+        <?php if ($marcaError): ?><p class="error">Marca: <?= e($marcaError) ?></p><?php endif ?>
         <input name="equipos" value="<?= e(implode(', ', $aMano)) ?>" maxlength="300" placeholder="Cultural Leonesa">
         <button class="btn btn-ghost">Guardar</button>
     </form>
