@@ -7,6 +7,7 @@
 !/*.php
 !/assets/
 !/inc/
+!/.github/
 
 # data/ solo existe en local; en el repo va únicamente su .htaccess de bloqueo
 !/data/
