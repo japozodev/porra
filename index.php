@@ -1,5 +1,6 @@
 <?php
 require __DIR__ . '/inc/futbol.php';
+require __DIR__ . '/inc/navidad.php';
 
 $u = requiere_login();
 $jornadas = jornadas_vivas();
@@ -60,6 +61,7 @@ cabecera('Inicio', $u);
             </li>
         <?php endforeach ?>
     </ol>
+    <?php if (es_navidad()) banner_navidad() ?>
 </section>
 
 <section>

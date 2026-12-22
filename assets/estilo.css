@@ -546,6 +546,22 @@ a.boton-chip { text-decoration: none; }
 .aciertos-pop li span { font-weight: 700; }
 .aciertos-pop li b { color: var(--oro); font: 800 1.1rem var(--cond); margin: 0 4px; }
 
+/* ---------- Banner de Navidad ---------- */
+.navidad {
+  position: relative; overflow: hidden; margin-top: 14px; padding: 12px 14px 8px;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  border: 1px solid rgba(255, 255, 255, .25); border-radius: var(--radio);
+  background: repeating-linear-gradient(90deg, #1f7a35 0 12.5%, #1a6b2d 12.5% 25%);
+  color: #fff;
+}
+.navidad::before {
+  content: ""; position: absolute; left: -40px; bottom: -95px; width: 190px; aspect-ratio: 1;
+  border: 2px solid rgba(255, 255, 255, .35); border-radius: 50%;
+}
+.navidad > svg { position: relative; width: 138px; flex: none; }
+.navidad h2 { font-size: 2.5rem; line-height: .92; font-style: italic; text-transform: uppercase; text-shadow: 0 2px 0 rgba(0, 0, 0, .35); margin-bottom: 10px; }
+.navidad p { margin: 0; max-width: 9.5em; font-weight: 700; font-size: .95rem; line-height: 1.3; text-wrap: balance; }
+
 /* ---------- LaLiga ---------- */
 .marca-top { display: flex; align-items: center; gap: 12px; }
 .logo-liga {
