@@ -36,7 +36,7 @@ return [
         'Pozo'    => 6,
         'Pascu'   => 14,
         'Edu'     => 11,
-        'Joserra' => 10,
+        'JoseRa'  => 10,
         'Carlos'  => 7,
     ],
 ];

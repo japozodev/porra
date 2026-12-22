@@ -159,6 +159,7 @@ function migrar(PDO $pdo): void
                            HAVING SUM(goles_local IS NULL) = 0 AND MAX(inicio) < ?')
                 ->execute([date('Y-m-d H:i', strtotime('-2 days'))]);
         },
+        9 => "UPDATE usuarios SET nombre = 'JoseRa' WHERE nombre = 'Joserra'",
     ];
     $version = (int) $pdo->query('PRAGMA user_version')->fetchColumn();
     foreach ($migraciones as $v => $sql) {

@@ -50,6 +50,6 @@ function banner_navidad(): void
         <circle cx="124" cy="72" r="11" fill="#fff"/><path d="M118 79q6 4 12-1" fill="none" stroke="#cfdbe0" stroke-width="2" stroke-linecap="round"/>
         </svg>
         </svg>
-        <div><h2>Feliz<br>Navidad</h2><p>Edu, Joserra, Carlos, Pascu y Pozo</p></div>
+        <div><h2>Feliz<br>Navidad</h2><p>Edu, JoseRa, Carlos, Pascu y Pozo</p></div>
     </section>
 <?php }
