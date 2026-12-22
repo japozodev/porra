@@ -160,6 +160,9 @@ function migrar(PDO $pdo): void
                 ->execute([date('Y-m-d H:i', strtotime('-2 days'))]);
         },
         9 => "UPDATE usuarios SET nombre = 'JoseRa' WHERE nombre = 'Joserra'",
+        // Cromos que ya ha sacado cada uno de su sobre
+        10 => 'CREATE TABLE cromos (usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+               numero INTEGER NOT NULL, abierto INTEGER NOT NULL, PRIMARY KEY (usuario_id, numero))',
     ];
     $version = (int) $pdo->query('PRAGMA user_version')->fetchColumn();
     foreach ($migraciones as $v => $sql) {

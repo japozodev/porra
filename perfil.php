@@ -102,6 +102,10 @@ cabecera('Mi perfil', $u);
         <?php endif ?>
     </div>
 
+    <a class="accion" href="album.php">
+        <span>🃏</span><b>Álbum de cromos</b><small>Los que te han ido tocando en los sobres</small>
+    </a>
+
     <form method="post" class="card form avisos">
         <?= campo_csrf() ?>
         <input type="hidden" name="accion" value="email">

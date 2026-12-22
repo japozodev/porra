@@ -11,7 +11,7 @@ DirectoryIndex index.php
 <FilesMatch "\.(php|phtml|phar|php\d)$">
     Require all denied
 </FilesMatch>
-<FilesMatch "^(index|login|salir|perfil|jornada|editar|avatar|escudo|panel|especial|historico|liga)\.php$">
+<FilesMatch "^(index|login|salir|perfil|jornada|editar|avatar|escudo|panel|especial|historico|liga|album|cromo)\.php$">
     Require all granted
 </FilesMatch>
 

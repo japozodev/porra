@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . '/inc/futbol.php';
 require __DIR__ . '/inc/navidad.php';
+require __DIR__ . '/inc/cromos.php';
 
 $u = requiere_login();
 $jornadas = jornadas_vivas();
@@ -8,6 +9,7 @@ $usuarios = usuarios();
 $medallas = [1 => 'oro', 2 => 'plata', 3 => 'bronce'];
 $propuestas = es_admin($u) && api_token() ? propuestas() : [];
 $aciertos = aciertos_por_usuario();
+$sobre = sobre_pendiente($u['id']);
 
 cabecera('Inicio', $u);
 ?>
@@ -81,4 +83,5 @@ cabecera('Inicio', $u);
 <p class="centro"><a class="btn btn-ghost" href="historico.php">📜 Ver jornadas anteriores</a></p>
 </section>
 </div>
+<?php if ($sobre) dialogo_sobre($sobre) ?>
 <?php pie();
