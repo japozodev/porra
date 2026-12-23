@@ -1,11 +1,14 @@
 <?php
 require __DIR__ . '/inc/lib.php';
+require __DIR__ . '/inc/penaltis.php';
 require __DIR__ . '/inc/cromos.php';
 
 $u = requiere_login();
 $publicados = cromos_publicados();
 $abiertos = cromos_abiertos($u['id']);
 $huecos = max(HUECOS_ALBUM, ...$publicados);
+$campeon = pen_sin_ver($u['id']) ? null : pen_campeon();
+$esCampeon = ($campeon['id'] ?? null) === $u['id'];
 
 cabecera('Álbum de cromos', $u);
 ?>
@@ -16,6 +19,15 @@ cabecera('Álbum de cromos', $u);
 </div>
 
 <ol class="album">
+    <?php if (hay_cromo_campeon()): ?>
+        <li>
+            <?php if ($esCampeon): ?>
+                <button type="button" class="ver-cromo" popovertarget="campeon"><?php cromo_campeon($campeon) ?></button>
+            <?php else: ?>
+                <div class="hueco"><b>🏆</b><span><?= $campeon ? 'Lo tiene ' . e($campeon['nombre']) : 'Solo para el campeón' ?></span></div>
+            <?php endif ?>
+        </li>
+    <?php endif ?>
     <?php for ($n = 1; $n <= $huecos; $n++): ?>
         <li>
             <?php if (!in_array($n, $publicados, true)): ?>
@@ -32,4 +44,5 @@ cabecera('Álbum de cromos', $u);
         </li>
     <?php endfor ?>
 </ol>
+<?php if ($esCampeon && hay_cromo_campeon()) ventana_campeon($campeon) ?>
 <?php pie();

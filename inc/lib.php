@@ -163,6 +163,25 @@ function migrar(PDO $pdo): void
         // Cromos que ya ha sacado cada uno de su sobre
         10 => 'CREATE TABLE cromos (usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
                numero INTEGER NOT NULL, abierto INTEGER NOT NULL, PRIMARY KEY (usuario_id, numero))',
+        // Torneo de penaltis. tanda: 1 = cinco tiros, 2 = muerte súbita
+        11 => 'ALTER TABLE usuarios ADD COLUMN tutorial_penaltis INTEGER NOT NULL DEFAULT 0;
+               CREATE TABLE pen_duelos (
+                   id INTEGER PRIMARY KEY, fase TEXT NOT NULL, dia TEXT NOT NULL,
+                   a_id INTEGER REFERENCES usuarios(id), b_id INTEGER REFERENCES usuarios(id),
+                   tanda INTEGER NOT NULL DEFAULT 1, goles_a INTEGER, goles_b INTEGER,
+                   ganador_id INTEGER, motivo TEXT, resuelto INTEGER);
+               CREATE TABLE pen_lanzamientos (
+                   duelo_id INTEGER NOT NULL REFERENCES pen_duelos(id) ON DELETE CASCADE,
+                   usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+                   tipo TEXT NOT NULL, numero INTEGER NOT NULL, zona INTEGER NOT NULL, color TEXT, distancia REAL,
+                   azar INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (duelo_id, usuario_id, tipo, numero));
+               CREATE TABLE pen_envios (duelo_id INTEGER NOT NULL REFERENCES pen_duelos(id) ON DELETE CASCADE,
+                   usuario_id INTEGER NOT NULL, tanda INTEGER NOT NULL, mensaje TEXT, enviado INTEGER NOT NULL,
+                   PRIMARY KEY (duelo_id, usuario_id, tanda));
+               CREATE TABLE pen_vistos (duelo_id INTEGER NOT NULL REFERENCES pen_duelos(id) ON DELETE CASCADE,
+                   usuario_id INTEGER NOT NULL, tanda INTEGER NOT NULL, PRIMARY KEY (duelo_id, usuario_id, tanda));
+               CREATE TABLE pen_avisos (duelo_id INTEGER NOT NULL REFERENCES pen_duelos(id) ON DELETE CASCADE,
+                   usuario_id INTEGER NOT NULL, tanda INTEGER NOT NULL, PRIMARY KEY (duelo_id, usuario_id, tanda))',
     ];
     $version = (int) $pdo->query('PRAGMA user_version')->fetchColumn();
     foreach ($migraciones as $v => $sql) {

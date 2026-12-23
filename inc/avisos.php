@@ -8,6 +8,7 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 require __DIR__ . '/correo.php';
+require __DIR__ . '/penaltis.php';
 
 $simular = in_array('--simular', $argv, true);
 $hasta = date('Y-m-d H:i', time() + cfg('aviso_minutos') * 60);
@@ -82,6 +83,10 @@ if ($pendientes) {
 
 // Jornadas recién terminadas: resumen con resultados y aciertos para todos
 foreach (enviar_resumenes($simular) as $linea) echo "$linea\n";
+
+// Torneo de penaltis: cierra los duelos vencidos y avisa a quien le falte jugar hoy
+pen_poner_al_dia();
+pen_enviar_avisos($simular);
 
 // Limpieza: los avisos de partidos ya jugados no sirven para nada
 q('DELETE FROM avisos WHERE partido_id IN (SELECT id FROM partidos WHERE inicio < ?)', [date('Y-m-d H:i', strtotime('-2 days'))]);

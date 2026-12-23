@@ -20,6 +20,7 @@ PHP 8.1 y SQLite, sin dependencias, sin build y sin servicios de terceros en el 
 - **LaLiga.** Resultados por jornada y clasificación de Primera, con los equipos que seguimos destacados.
 - **Histórico.** Las jornadas cerradas con los aciertos de cada uno en dorado, y en la clasificación, la lista de aciertos de cada jugador.
 - **Cromos.** De vez en cuando toca un sobre con una foto de cuando jugábamos. Se rasga con dos dedos y el cromo se queda en el álbum del perfil. Para repartir uno nuevo basta con subir `cromos/N.jpg` a la carpeta de datos.
+- **Torneo de penaltis.** Liguilla a doble vuelta y eliminatorias en Navidad. Cada uno tira y para cuando quiere dentro de su día, y al enviar los dos sale la repetición animada en pixel art.
 - **Perfil.** Foto, correo para los avisos y cambio de contraseña.
 
 ![Página de LaLiga en escritorio: jornada y clasificación](.github/capturas/escritorio-liga.webp)
@@ -61,6 +62,7 @@ Sin API key funciona igual: las jornadas se crean a mano y los escudos salen com
 | `inc/lib.php` | Base de datos y migraciones, sesión, CSRF, cabeceras y utilidades |
 | `inc/futbol.php` | football-data.org, calendario de Marca, propuestas de jornada y escudos |
 | `inc/cromos.php` | Sobres y álbum de cromos |
+| `inc/penaltis.php`, `inc/penaltis-vistas.php` | Torneo de penaltis: reglas, calendario y pantallas |
 | `inc/correo.php` | Correos de aviso y de resumen de jornada |
 | `inc/admin.php`, `inc/sync.php`, `inc/avisos.php` | Tareas de consola y del cron |
 | `inc/config.php` | Usuarios iniciales, admins, URL y remitente |

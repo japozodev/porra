@@ -2,6 +2,7 @@
 require __DIR__ . '/inc/futbol.php';
 require __DIR__ . '/inc/navidad.php';
 require __DIR__ . '/inc/cromos.php';
+require __DIR__ . '/inc/penaltis-vistas.php';
 
 $u = requiere_login();
 $jornadas = jornadas_vivas();
@@ -10,6 +11,8 @@ $medallas = [1 => 'oro', 2 => 'plata', 3 => 'bronce'];
 $propuestas = es_admin($u) && api_token() ? propuestas() : [];
 $aciertos = aciertos_por_usuario();
 $sobre = sobre_pendiente($u['id']);
+pen_poner_al_dia();
+$campeon = campeon_a_la_vista($u['id']);
 
 cabecera('Inicio', $u);
 ?>
@@ -34,9 +37,14 @@ cabecera('Inicio', $u);
                     <span class="pos <?= $medallas[$f['pos']] ?? '' ?>"><?= $f['pos'] ?></span>
                     <?= avatar($f) ?>
                     <span class="nombre"><?= e($f['nombre']) ?></span>
+                </button>
+                <?php if ($campeon && $campeon['id'] === $f['id']): ?>
+                    <button type="button" class="copa-mini" popovertarget="campeon" aria-label="Ver el cromo del campeón"><?php capa_campeon('copa', '') ?></button>
+                <?php endif ?>
+                <span class="total">
                     <?php if ($f['ultima']): ?><span class="sube">+<?= $f['ultima'] ?></span><?php endif ?>
                     <span class="puntos"><?= $f['puntos'] ?><small>pts</small></span>
-                </button>
+                </span>
                 <div class="aciertos-pop" id="aciertos-<?= $f['id'] ?>" popover>
                     <header>
                         <?= avatar($f, 'sm') ?>
@@ -63,6 +71,7 @@ cabecera('Inicio', $u);
             </li>
         <?php endforeach ?>
     </ol>
+    <?php banner_penaltis($u) ?>
     <?php if (es_navidad()) banner_navidad() ?>
 </section>
 
@@ -83,5 +92,6 @@ cabecera('Inicio', $u);
 <p class="centro"><a class="btn btn-ghost" href="historico.php">📜 Ver jornadas anteriores</a></p>
 </section>
 </div>
-<?php if ($sobre) dialogo_sobre($sobre) ?>
+<?php if ($campeon) ventana_campeon($campeon) ?>
+<?php if ($sobre) sobre_cromo($sobre) ?>
 <?php pie();

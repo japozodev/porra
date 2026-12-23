@@ -2,7 +2,7 @@
 <FilesMatch ".">
     Require all denied
 </FilesMatch>
-<FilesMatch "\.(css|js|woff2)$">
+<FilesMatch "\.(css|js|woff2|png|mp3)$">
     Require all granted
 </FilesMatch>
 <IfModule mod_headers.c>

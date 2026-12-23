@@ -1,4 +1,3 @@
-// Formulario de jornada: añadir/quitar filas de partidos
 const filas = document.getElementById('filas');
 if (filas) {
   const plantilla = document.getElementById('plantilla-fila');
@@ -8,7 +7,6 @@ if (filas) {
     const fechas = filas.querySelectorAll('[type=datetime-local]');
     filas.insertAdjacentHTML('beforeend', plantilla.innerHTML.replaceAll('__i__', 'n' + n++));
     const nueva = filas.lastElementChild;
-    // La nueva fila hereda la fecha de la anterior: suele ser el mismo finde
     const fecha = fechas.length ? fechas[fechas.length - 1].value : '';
     if (fecha) nueva.querySelector('[type=datetime-local]').value = fecha;
     nueva.querySelector('input:not([type=hidden])').focus();
@@ -23,7 +21,6 @@ if (filas) {
   });
 }
 
-// Inputs de goles: seleccionar al enfocar y saltar al siguiente al escribir
 document.querySelectorAll('.goles input').forEach((input) => {
   input.addEventListener('focus', () => input.select());
   input.addEventListener('input', () => {
@@ -34,7 +31,6 @@ document.querySelectorAll('.goles input').forEach((input) => {
   });
 });
 
-// Perfil: recortar la foto a cuadrado 320x320 en el navegador y subirla
 const subirFoto = document.getElementById('subir-foto');
 if (subirFoto) {
   const estado = document.getElementById('estado-foto');
@@ -63,21 +59,18 @@ if (subirFoto) {
   });
 }
 
-// Ocultar el aviso de "Guardado"
 const toast = document.querySelector('.toast');
 if (toast) {
   setTimeout(() => toast.classList.add('fuera'), 1800);
   history.replaceState(null, '', location.href.replace(/[?&]ok\b/, ''));
 }
 
-// Confirmación antes de enviar formularios peligrosos (sin JS inline, por la CSP)
 document.querySelectorAll('form[data-confirmar]').forEach((form) => {
   form.addEventListener('submit', (ev) => {
     if (!confirm(form.dataset.confirmar)) ev.preventDefault();
   });
 });
 
-// Pie: va cambiando la frase cada 3 segundos con un fundido
 const firma = document.getElementById('firma');
 if (firma) {
   const frases = JSON.parse(firma.dataset.frases);

@@ -2,7 +2,7 @@ const dialogo = document.getElementById('sobre');
 const sobre = dialogo.querySelector('.sobre');
 const boton = dialogo.querySelector('.sobre-abrir');
 const pista = document.getElementById('sobre-pista');
-const RECORRIDO = 140; // píxeles que hay que separar los dedos para rasgarlo entero
+const RECORRIDO = 140;
 
 const dedos = new Map();
 let separacionInicial = 0;
@@ -14,13 +14,15 @@ const separacion = () => {
   return Math.hypot(a.x - b.x, a.y - b.y);
 };
 
+const esperar = (ms) => new Promise((listo) => { setTimeout(listo, ms); });
+
 const rasgar = (parte) => sobre.style.setProperty('--rasgado', parte);
 
 function guardarCromo() {
+  if (!dialogo.dataset.cromo) return;
   const datos = new FormData();
   datos.append('n', dialogo.dataset.cromo);
   datos.append('csrf', dialogo.dataset.csrf);
-  // Si falla, el sobre vuelve a salir en la próxima visita
   fetch('cromo.php', { method: 'POST', body: datos, keepalive: true }).catch(() => {});
 }
 
@@ -28,19 +30,19 @@ async function abrir() {
   if (abierto) return;
   abierto = true;
   guardarCromo();
-  navigator.vibrate?.([30, 40, 60]);
-  boton.hidden = true;
+  if (boton) navigator.vibrate?.([30, 40, 60]);
+  if (boton) boton.hidden = true;
   dialogo.classList.add('abierto');
   const animaciones = dialogo.querySelector('.sobre-cromo').getAnimations();
   await Promise.allSettled(animaciones.map((a) => a.finished));
-  document.getElementById('sobre-titulo').textContent = '¡Cromo nuevo!';
-  pista.textContent = 'Ya lo tienes pegado en tu álbum';
+  document.getElementById('sobre-titulo').textContent = dialogo.dataset.titulo;
+  pista.textContent = dialogo.dataset.pista;
   dialogo.classList.add('revelado');
 }
 
 function pedirDosDedos() {
   sobre.classList.remove('meneo');
-  void sobre.offsetWidth; // reinicia la animación
+  void sobre.offsetWidth;
   sobre.classList.add('meneo');
   pista.textContent = 'Con un dedo no se abre, ¡usa dos!';
 }
@@ -57,7 +59,7 @@ function soltar(ev) {
 
 dialogo.addEventListener('pointerdown', (ev) => {
   ultimoPuntero = ev.pointerType;
-  if (abierto || ev.pointerType !== 'touch' || dedos.size === 2) return;
+  if (!boton || abierto || ev.pointerType !== 'touch' || dedos.size === 2) return;
   dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (dedos.size < 2) return;
   separacionInicial = separacion();
@@ -77,11 +79,21 @@ dialogo.addEventListener('pointermove', (ev) => {
 dialogo.addEventListener('pointerup', soltar);
 dialogo.addEventListener('pointercancel', soltar);
 
-// detail 0: clic de teclado o de lector de pantalla
-boton.addEventListener('click', (ev) => {
+boton?.addEventListener('click', (ev) => {
   if (ultimoPuntero === 'touch' && ev.detail !== 0) pedirDosDedos();
   else abrir();
 });
 
-// Con la foto ya cargada, para que no salga un cromo en blanco
-dialogo.querySelector('img').decode().then(() => dialogo.showModal(), () => {});
+async function abrirSolo() {
+  await esperar(1400);
+  sobre.classList.add('meneo');
+  await esperar(700);
+  sobre.classList.add('agarrado');
+  await sobre.animate({ '--rasgado': [0, 1] }, { duration: 1100, easing: 'ease-in', fill: 'forwards' }).finished;
+  abrir();
+}
+
+Promise.all([...dialogo.querySelectorAll('img')].map((img) => img.decode())).then(() => {
+  dialogo.showModal();
+  if (!boton) abrirSolo();
+}, () => {});
